@@ -649,7 +649,23 @@ impl<'a> Popup<'a> {
         let mut response = area.show(&ctx, |ui| {
             style.apply(ui.style_mut());
             let frame = frame.unwrap_or_else(|| Frame::popup(ui.style()));
-            let inner = frame.show(ui, content).inner;
+            // A menu taller than the screen cannot be read or reached; on a phone
+            // it is the normal case for the long context menus, so they scroll
+            // inside the screen instead of running off the bottom of it.
+            let touch_layout = ctx.options(|options| options.touch_layout);
+            let inner = frame.show(ui, |ui| {
+                if touch_layout {
+                    let max = (ui.ctx().content_rect().height() - 32.0).max(160.0);
+                    crate::ScrollArea::vertical()
+                        .max_height(max)
+                        .auto_shrink([false, true])
+                        .show(ui, content)
+                        .inner
+                } else {
+                    content(ui)
+                }
+            });
+            let inner = inner.inner;
             if kind == PopupKind::Menu {
                 MenuState::handle_keyboard(ui, anchor_widget);
             }

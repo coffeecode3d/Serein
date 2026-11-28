@@ -204,3 +204,12 @@ Layout, shaping and atlas budgeting are unchanged.
 3. Regenerate `patches/` with `git format-patch -N --zero-commit --no-signature`, update the
    revision in the root `Cargo.toml`, `THIRD_PARTY_NOTICES.md` and license provenance, and
    remove a crate from this directory and the `[patch]` table once none of its patches remain.
+
+## Local changes (not upstream patches)
+
+These are Serein's own edits to the vendored crates, kept here because the
+series above is generated from upstream PRs.
+
+| Crate | Change |
+| --- | --- |
+| `egui` | `Options::touch_layout`. When set, `DragScroll::OnTouch` scrolls on drag even if egui never saw a touch event, `Label` does not start a text selection on drag, and `Popup` content taller than the screen gets its own scroll area instead of running off the bottom. Serein sets it from `ui::mobile` so a phone behaves like a phone even when the compositor delivers a finger as a pointer. |

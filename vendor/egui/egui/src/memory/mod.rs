@@ -200,6 +200,16 @@ pub struct Options {
     #[cfg_attr(feature = "serde", serde(skip))]
     pub light_style: Arc<Style>,
 
+    /// The client is laid out for a finger: drag scrolls instead of selecting
+    /// text, and menus are capped to the screen with their own scrolling.
+    ///
+    /// Serein sets this on a phone or tablet; it exists because a compositor is
+    /// free to deliver touches as pointer events, so `has_touch_screen` alone
+    /// cannot be trusted to describe the device.
+    ///
+    /// Default: `false`.
+    pub touch_layout: bool,
+
     /// Preference for selection between dark and light [`crate::Context::global_style`]
     /// as the active style used by all subsequent windows, panels, etc.
     ///
@@ -328,6 +338,7 @@ impl Default for Options {
         Self {
             dark_style: Arc::new(Theme::Dark.default_style()),
             light_style: Arc::new(Theme::Light.default_style()),
+            touch_layout: false,
             theme_preference: Default::default(),
             fallback_theme: Theme::Dark,
             system_theme: None,
@@ -392,6 +403,7 @@ impl Options {
         let Self {
             dark_style, // covered above
             light_style,
+            touch_layout,
             theme_preference,
             fallback_theme: _,
             system_theme: _,

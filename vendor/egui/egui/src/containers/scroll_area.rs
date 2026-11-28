@@ -233,7 +233,9 @@ impl DragScroll {
     pub fn enabled(self, ctx: &Context) -> bool {
         match self {
             Self::Never => false,
-            Self::OnTouch => ctx.input(|i| i.has_touch_screen()),
+            Self::OnTouch => {
+                ctx.input(|i| i.has_touch_screen()) || ctx.options(|options| options.touch_layout)
+            }
             Self::Always => true,
         }
     }
