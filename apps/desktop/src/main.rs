@@ -599,11 +599,10 @@ fn main() -> eframe::Result {
 			let builder = builder
 				.with_icon(eframe::icon_data::from_png_bytes(icon).expect("bundled app icon"));
 			if mobile {
-				// Denial only lifts a window and only reports keyboard insets for the
-				// primary window of its mobile scene, and a windowed toplevel is not
-				// it. Fullscreen makes the client primary; the shell's status bar then
-				// draws over the surface, which the client pads for itself.
-				builder.with_decorations(false).with_fullscreen(true)
+				// An ordinary undecorated toplevel: Denial's mobile shell then keeps
+				// the status bar clear and moves the window for the keyboard itself.
+				// Fullscreen opts out of both and puts the bar over the header.
+				builder.with_decorations(false).with_maximized(false)
 			} else if cfg!(target_os = "macos") {
 				// Discord-style inline title bar: traffic lights sit over the app's own strip.
 				// eframe swaps in the egui logo when no icon is set; an empty icon keeps the
@@ -8334,6 +8333,13 @@ mod tests {
 fn attach_keyboard_inset(cc: &eframe::CreationContext<'_>) -> Option<denial_insets::KeyboardInset> {
 	use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 	if !platform::mobile_session() {
+		return None;
+	}
+	// Opt-in, because creating this object makes the shell stop lifting the
+	// window for the keyboard. Until Denial reports a non-zero height here, the
+	// shell's own lift is the behaviour that actually keeps the composer
+	// visible, so it stays the default.
+	if !std::env::var("SEREIN_KEYBOARD_INSET").is_ok_and(|value| value != "0") {
 		return None;
 	}
 	let window = cc.window_handle().ok()?;

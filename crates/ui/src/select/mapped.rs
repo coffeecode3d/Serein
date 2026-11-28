@@ -166,10 +166,16 @@ impl Selection {
 		let text = source.text();
 		let hash = egui::epaint::util::hash(text);
 		let pointer = ui.input(|input| input.pointer.hover_pos());
-		let pressed = !egui::Popup::is_any_open(ui.ctx())
+		// Selection here follows the raw pointer, not a widget `Sense`, so a
+		// finger landing on a message started selecting instead of scrolling.
+		// On a touch layout a press is not a selection gesture; scrolling is.
+		let touch = crate::mobile::touch_layout();
+		let pressed = !touch
+			&& !egui::Popup::is_any_open(ui.ctx())
 			&& ui.input(|input| input.pointer.primary_pressed());
-		let down =
-			!egui::Popup::is_any_open(ui.ctx()) && ui.input(|input| input.pointer.primary_down());
+		let down = !touch
+			&& !egui::Popup::is_any_open(ui.ctx())
+			&& ui.input(|input| input.pointer.primary_down());
 		let shift = ui.input(|input| input.modifiers.shift);
 		if pressed
 			&& response.contains_pointer()
