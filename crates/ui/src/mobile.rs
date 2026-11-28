@@ -101,6 +101,9 @@ pub struct Mobile {
 	nav_open: bool,
 	/// Channel the drawer was closed for, so selecting a channel closes it.
 	nav_closed_for: Option<model::Id>,
+	/// The focused text field was entered by tapping it, so the shell keyboard
+	/// is up even if the compositor never reports its height.
+	tapped_into_text: bool,
 	/// Status bar and gesture-band insets, in physical pixels as the shell
 	/// reports them. Zero on a desktop, where the window manager insets the
 	/// client for us.
@@ -142,6 +145,7 @@ impl Default for Mobile {
 			nav_closed_for: None,
 			safe_top_px: inset_from_env("SEREIN_SAFE_TOP", 48.0),
 			safe_bottom_px: inset_from_env("SEREIN_SAFE_BOTTOM", 0.0),
+			tapped_into_text: false,
 			debug_nav: std::env::var("SEREIN_DEBUG_NAV").is_ok_and(|value| value != "0"),
 			last_selection: None,
 			sidebar_collapsed: false,
@@ -254,6 +258,22 @@ impl Mobile {
 		}
 	}
 
+	/// Keyboard height to reserve when the shell never reports one.
+	///
+	/// The composer is only lifted while a field was tapped into, so this never
+	/// floats above a keyboard that is not there.
+	pub fn fallback_keyboard_height(&self, ctx: &Context) -> f32 {
+		if !self.form.is_mobile() || !self.tapped_into_text {
+			return 0.0;
+		}
+		let ratio = std::env::var("SEREIN_KEYBOARD_FALLBACK")
+			.ok()
+			.and_then(|value| value.trim().parse::<f32>().ok())
+			.filter(|value| (0.1..=0.8).contains(value))
+			.unwrap_or(0.36);
+		ctx.content_rect().height() * ratio
+	}
+
 	pub fn nav_open(&self) -> bool {
 		self.nav_open
 	}
@@ -326,7 +346,7 @@ impl Mobile {
 	/// A finger landing outside the field being edited closes the shell
 	/// keyboard. Without this the compositor re-shows its keyboard on every
 	/// later tap, because the text input was never released.
-	pub fn drop_text_input_outside_focus(&self, ctx: &Context) {
+	pub fn drop_text_input_outside_focus(&mut self, ctx: &Context) {
 		if !self.form.is_mobile() {
 			return;
 		}
@@ -342,6 +362,7 @@ impl Mobile {
 		let inside = ctx
 			.read_response(focused)
 			.is_some_and(|response| response.rect.contains(pos));
+		self.tapped_into_text = inside;
 		if !inside {
 			ctx.memory_mut(|memory| memory.stop_text_input());
 		}

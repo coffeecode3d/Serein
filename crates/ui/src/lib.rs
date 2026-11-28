@@ -6065,10 +6065,25 @@ impl MessagingUi {
 			// The shell paints its keyboard over the surface instead of resizing
 			// it, so the composer moves up by the reported height. The event's
 			// duration lets the layout ride the keyboard's own animation.
+			// Denial reports the covered height through denial-insets-v1, but
+			// only while its shell feeds the compositor that number. When it
+			// stays silent the composer still has to clear the keys, so a
+			// tap into a text field reserves a proportional area instead.
+			let reported = self.keyboard_inset;
+			let target = if reported > 0.5 {
+				reported
+			} else {
+				self.mobile.fallback_keyboard_height(ui.ctx())
+			};
+			let seconds = if reported > 0.5 {
+				f32::from(u16::try_from(self.keyboard_inset_ms).unwrap_or(0)) / 1000.0
+			} else {
+				0.16
+			};
 			let keyboard = ui.ctx().animate_value_with_time(
 				egui::Id::unique("mobile-keyboard-height"),
-				self.keyboard_inset,
-				f32::from(u16::try_from(self.keyboard_inset_ms).unwrap_or(0)) / 1000.0,
+				target,
+				seconds,
 			);
 			if keyboard > 0.5 {
 				egui::Panel::bottom("mobile-keyboard")
