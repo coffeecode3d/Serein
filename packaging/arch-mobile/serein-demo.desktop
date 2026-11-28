@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Serein (demo)
+GenericName=Discord client
+Comment=Offline synthetic client for layout testing
+Exec=serein-mobile --demo
+Icon=cz.viceverse.serein
+Terminal=false
+Categories=Network;InstantMessaging;
+Keywords=discord;chat;im;
+StartupWMClass=cz.viceverse.serein
+StartupNotify=true
+SingleMainWindow=true
+X-GNOME-UsesNotifications=true
