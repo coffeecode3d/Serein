@@ -115,17 +115,18 @@ pub struct Mobile {
 	sidebar_collapsed: bool,
 }
 
-/// Physical pixels reserved at the top and bottom of the surface for the
+/// Surface-logical pixels reserved at the top and bottom of the surface for the
 /// shell's own chrome: `SEREIN_SAFE_TOP` / `SEREIN_SAFE_BOTTOM`.
 ///
-/// Physical pixels, not points, because that is what a screenshot measures
-/// and what the compositor lays its status bar out in.
-fn inset_from_env(name: &str) -> f32 {
+/// Denial documents a 48 logical pixel status bar above ordinary app content,
+/// so that is the default; a compositor that reserves nothing needs no change,
+/// because the inset only applies to a surface covering its whole output.
+fn inset_from_env(name: &str, default: f32) -> f32 {
 	std::env::var(name)
 		.ok()
 		.and_then(|value| value.trim().parse::<f32>().ok())
 		.filter(|value| value.is_finite() && *value >= 0.0)
-		.unwrap_or(0.0)
+		.unwrap_or(default)
 }
 
 impl Default for Mobile {
@@ -137,8 +138,8 @@ impl Default for Mobile {
 			saw_touch: false,
 			nav_open: false,
 			nav_closed_for: None,
-			safe_top_px: inset_from_env("SEREIN_SAFE_TOP"),
-			safe_bottom_px: inset_from_env("SEREIN_SAFE_BOTTOM"),
+			safe_top_px: inset_from_env("SEREIN_SAFE_TOP", 48.0),
+			safe_bottom_px: inset_from_env("SEREIN_SAFE_BOTTOM", 0.0),
 			debug_nav: std::env::var("SEREIN_DEBUG_NAV").is_ok_and(|value| value != "0"),
 			last_selection: None,
 			sidebar_collapsed: false,
@@ -308,8 +309,10 @@ impl Mobile {
 		if !covers_output {
 			return (0.0, 0.0);
 		}
-		let scale = ctx.pixels_per_point().max(0.1);
-		(self.safe_top_px / scale, self.safe_bottom_px / scale)
+		// Logical pixels to egui points is a division by the zoom factor, since
+		// zoom multiplies pixels per point.
+		let zoom = ctx.zoom_factor().max(0.1);
+		(self.safe_top_px / zoom, self.safe_bottom_px / zoom)
 	}
 
 	/// A finger landing outside the field being edited closes the shell

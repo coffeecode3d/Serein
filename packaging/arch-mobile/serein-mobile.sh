@@ -17,9 +17,9 @@ if [ -n "${WGPU_BACKEND:-}" ]; then
 	export WGPU_BACKEND
 fi
 
-# Denial's mobile shell paints its status bar and gesture band over the client
-# surface. These are physical pixels; tune with a screenshot, not by guessing.
-: "${SEREIN_SAFE_TOP:=150}"
+# Surface-logical pixels kept clear for the shell's own chrome. Denial documents
+# a 48 logical pixel status bar; the app auto-detects nothing else.
+: "${SEREIN_SAFE_TOP:=48}"
 : "${SEREIN_SAFE_BOTTOM:=0}"
 export SEREIN_SAFE_TOP SEREIN_SAFE_BOTTOM
 
