@@ -42,6 +42,12 @@ for size in 32 64 128 256 512; do
 		"$prefix/share/icons/hicolor/${size}x${size}/apps/cz.viceverse.serein.png"
 done
 
+# Denial's home grid reads the desktop entries; keep the caches honest.
+command -v gtk-update-icon-cache >/dev/null &&
+	sudo gtk-update-icon-cache -q -t -f "$prefix/share/icons/hicolor" || true
+command -v update-desktop-database >/dev/null &&
+	sudo update-desktop-database "$prefix/share/applications" || true
+
 echo
 echo "Run it the way Denial's launcher will:"
 echo "  serein-mobile"

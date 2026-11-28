@@ -599,10 +599,10 @@ fn main() -> eframe::Result {
 			let builder = builder
 				.with_icon(eframe::icon_data::from_png_bytes(icon).expect("bundled app icon"));
 			if mobile {
-				// Denial's mobile shell gives the app the whole panel and draws its
-				// own status bar and gestures over it, so the client asks for
-				// neither decorations nor a windowed size.
-				builder.with_decorations(false).with_fullscreen(true)
+				// A normal, undecorated toplevel: Denial's mobile shell reserves the
+				// space for its status bar and, with the keyboard up, moves the window
+				// clear of it. Fullscreen would opt out of both.
+				builder.with_decorations(false).with_maximized(false)
 			} else if cfg!(target_os = "macos") {
 				// Discord-style inline title bar: traffic lights sit over the app's own strip.
 				// eframe swaps in the egui logo when no icon is set; an empty icon keeps the

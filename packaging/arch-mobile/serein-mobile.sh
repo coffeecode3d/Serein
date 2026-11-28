@@ -17,6 +17,12 @@ if [ -n "${WGPU_BACKEND:-}" ]; then
 	export WGPU_BACKEND
 fi
 
+# Denial's mobile shell paints its status bar and gesture band over the client
+# surface. These are physical pixels; tune with a screenshot, not by guessing.
+: "${SEREIN_SAFE_TOP:=150}"
+: "${SEREIN_SAFE_BOTTOM:=0}"
+export SEREIN_SAFE_TOP SEREIN_SAFE_BOTTOM
+
 # Keep the data root inside the user's home; the phone has no XDG_DATA_HOME
 # surprise and this also makes backup/restore of the SQLite cache obvious.
 : "${SEREIN_DATA_DIR:=$HOME/.local/share/serein}"

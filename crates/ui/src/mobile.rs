@@ -87,6 +87,33 @@ pub struct Mobile {
 	nav_open: bool,
 	/// Channel the drawer was closed for, so selecting a channel closes it.
 	nav_closed_for: Option<model::Id>,
+	/// Status bar and gesture-band insets, in physical pixels as the shell
+	/// reports them. Zero on a desktop, where the window manager insets the
+	/// client for us.
+	safe_top_px: f32,
+	safe_bottom_px: f32,
+	/// `SEREIN_DEBUG_NAV=1` holds the drawer open so its layout can be
+	/// screenshotted without a thumb on the glass.
+	debug_nav: bool,
+	/// Last channel the drawer knew about, so the debug hook can reopen it.
+	last_selection: Option<model::Id>,
+	/// The channel list is folded away, leaving the server rail, like Discord's
+	/// collapsed sidebar. Kept while the client runs and remembered per launch
+	/// by the layout it lands in.
+	sidebar_collapsed: bool,
+}
+
+/// Physical pixels reserved at the top and bottom of the surface for the
+/// shell's own chrome: `SEREIN_SAFE_TOP` / `SEREIN_SAFE_BOTTOM`.
+///
+/// Physical pixels, not points, because that is what a screenshot measures
+/// and what the compositor lays its status bar out in.
+fn inset_from_env(name: &str) -> f32 {
+	std::env::var(name)
+		.ok()
+		.and_then(|value| value.trim().parse::<f32>().ok())
+		.filter(|value| value.is_finite() && *value >= 0.0)
+		.unwrap_or(0.0)
 }
 
 impl Default for Mobile {
@@ -98,6 +125,11 @@ impl Default for Mobile {
 			saw_touch: false,
 			nav_open: false,
 			nav_closed_for: None,
+			safe_top_px: inset_from_env("SEREIN_SAFE_TOP"),
+			safe_bottom_px: inset_from_env("SEREIN_SAFE_BOTTOM"),
+			debug_nav: std::env::var("SEREIN_DEBUG_NAV").is_ok_and(|value| value != "0"),
+			last_selection: None,
+			sidebar_collapsed: false,
 		}
 	}
 }
@@ -184,6 +216,9 @@ impl Mobile {
 			// A still finger is a long-press, not a hover: hold tooltips back.
 			style.interaction.tooltip_delay = 0.9;
 			style.interaction.show_tooltips_only_when_still = true;
+			// Dragging across a label would otherwise start a text selection and
+			// swallow the swipe, so scrolling stopped working on touch.
+			style.interaction.selectable_labels = false;
 		});
 	}
 
@@ -202,34 +237,99 @@ impl Mobile {
 		self.nav_open
 	}
 
-	pub fn open_nav(&mut self) {
+	/// Opens the drawer, remembering which channel it was opened on so merely
+	/// redrawing that channel does not slam it shut again.
+	pub fn open_nav(&mut self, selected: Option<model::Id>) {
 		self.nav_open = true;
+		self.nav_closed_for = selected;
 	}
 
 	pub fn close_nav(&mut self) {
 		self.nav_open = false;
 	}
 
-	/// Picking a channel is the phone's "go forward": the drawer gets out of
-	/// the way. Also closes it after a back/forward history jump.
+	pub fn sidebar_collapsed(&self) -> bool {
+		self.sidebar_collapsed
+	}
+
+	pub fn toggle_sidebar(&mut self) {
+		self.sidebar_collapsed = !self.sidebar_collapsed;
+	}
+
+	/// Wide enough to keep the navigation beside the conversation instead of
+	/// hiding it behind a drawer: a phone in landscape, or a tablet.
+	pub fn inline_navigation(&self, ctx: &Context) -> bool {
+		self.form.is_mobile() && ctx.content_rect().width() >= 720.0
+	}
+
+	/// Picking a *different* channel is the phone's "go forward": the drawer
+	/// gets out of the way. Opening it on the current channel must not.
 	pub fn track_selection(&mut self, selected: Option<model::Id>) {
-		if !self.nav_open {
+		self.last_selection = selected;
+		if self.debug_nav {
+			self.nav_open = true;
 			self.nav_closed_for = selected;
 			return;
 		}
 		if selected != self.nav_closed_for {
+			self.nav_closed_for = selected;
 			self.nav_open = false;
 		}
-		self.nav_closed_for = selected;
 	}
 
-	/// Edge swipes for the drawer, matching the gesture language of every
-	/// phone shell: pull in from the left edge, push out to the right.
+	/// Space the shell's own chrome needs, in points at the current zoom.
 	///
-	/// Thresholds are fractions of the surface so they feel the same at any
-	/// zoom. Vertical scrolling is untouched; a drag that never leaves the left
-	/// edge band simply does nothing until it commits.
-	pub fn gestures(&mut self, ctx: &Context) {
+	/// Zero when the shell already laid the window out inside its bars: Denial
+	/// reserves the status bar for ordinary toplevels and only the fullscreen
+	/// (monitor-sized) case needs the client to do it.
+	pub fn insets(&self, ctx: &Context) -> (f32, f32) {
+		if !self.form.is_mobile() {
+			return (0.0, 0.0);
+		}
+		let height = ctx.content_rect().height();
+		let covers_output = ctx.input(|input| {
+			input
+				.viewport()
+				.monitor_size
+				.is_some_and(|monitor| height >= monitor.y - 2.0)
+		});
+		if !covers_output {
+			return (0.0, 0.0);
+		}
+		let scale = ctx.pixels_per_point().max(0.1);
+		(self.safe_top_px / scale, self.safe_bottom_px / scale)
+	}
+
+	/// A finger landing outside the field being edited closes the shell
+	/// keyboard. Without this the compositor re-shows its keyboard on every
+	/// later tap, because the text input was never released.
+	pub fn drop_text_input_outside_focus(&self, ctx: &Context) {
+		if !self.form.is_mobile() {
+			return;
+		}
+		if !ctx.input(|input| input.pointer.any_pressed()) {
+			return;
+		}
+		let Some(pos) = ctx.input(|input| input.pointer.press_origin()) else {
+			return;
+		};
+		let Some(focused) = ctx.memory(|memory| memory.focused()) else {
+			return;
+		};
+		let inside = ctx
+			.read_response(focused)
+			.is_some_and(|response| response.rect.contains(pos));
+		if !inside {
+			ctx.memory_mut(|memory| memory.stop_text_input());
+		}
+	}
+
+	/// Drawer swipes that stay clear of the compositor's edge bands.
+	///
+	/// Denial owns the screen edges and cancels the client's touch sequence
+	/// once it recognises one of its own gestures, so back is the compositor's
+	/// Escape (see `ui::show`), not a swipe we could ever see.
+	pub fn gestures(&mut self, ctx: &Context, selected: Option<model::Id>) {
 		if !self.form.is_mobile() {
 			return;
 		}
@@ -249,12 +349,15 @@ impl Mobile {
 		}
 		let dx = pos.x - press.x;
 		if self.nav_open {
-			if dx < -width * 0.22 {
+			if dx < -width * 0.18 {
 				self.nav_open = false;
 			}
-		} else if press.x <= EDGE_BAND && dx > width * 0.18 {
-			self.nav_open = true;
+			return;
 		}
+		if press.x > EDGE_BAND || dx <= width * 0.14 {
+			return;
+		}
+		self.open_nav(selected);
 	}
 }
 
@@ -312,13 +415,15 @@ mod tests {
 	#[test]
 	fn picking_a_channel_closes_the_drawer_and_reopening_keeps_it() {
 		let mut mobile = Mobile::default();
-		mobile.open_nav();
-		// The drawer opened for channel 1; moving to channel 2 is "go forward".
+		// Opening the drawer on channel 1 leaves it open while channel 1 redraws.
+		mobile.open_nav(Some(model::Id(1)));
 		mobile.track_selection(Some(model::Id(1)));
-		mobile.open_nav();
+		assert!(mobile.nav_open());
+		// Moving to channel 2 is "go forward".
 		mobile.track_selection(Some(model::Id(2)));
 		assert!(!mobile.nav_open());
-		mobile.open_nav();
+		// Reopening on channel 2 keeps it open, and a redraw does not close it.
+		mobile.open_nav(Some(model::Id(2)));
 		mobile.track_selection(Some(model::Id(2)));
 		assert!(mobile.nav_open());
 	}

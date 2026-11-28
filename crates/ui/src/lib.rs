@@ -2542,13 +2542,24 @@ impl MessagingUi {
 				})
 				.inner_margin(0),
 		);
+		// Discord's collapsible sidebar: fold the channel list away and leave the
+		// server rail, so the conversation gets the width back.
+		let collapsed = self.mobile.form().is_mobile() && self.mobile.sidebar_collapsed();
 		panel = match mobile_width {
 			// A drawer keeps its width: the phone decides how much of the
 			// conversation stays visible beside it.
+			Some(width) if collapsed => panel
+				.resizable(false)
+				.default_size(rail)
+				.size_range(rail..=rail),
 			Some(width) => panel
 				.resizable(false)
 				.default_size(width)
 				.size_range(width..=width),
+			None if collapsed => panel
+				.resizable(false)
+				.default_size(rail)
+				.size_range(rail..=rail),
 			None => panel
 				.resizable(true)
 				.default_size(
@@ -2557,6 +2568,10 @@ impl MessagingUi {
 				.size_range(rail + 190.0..=rail + sidebar_max),
 		};
 		let navigation = panel.show(ui, |ui| {
+			if collapsed {
+				self.notification_rail(ui, state, commands);
+				return;
+			}
 			egui::Panel::bottom("account-footer")
 				.show_separator_line(false)
 				.frame(
@@ -2618,6 +2633,40 @@ impl MessagingUi {
 			}
 			self.sidebar(ui, state, title, commands);
 		});
+		if self.mobile.form().is_mobile() {
+			// The chevron that folds the channel list away. Desktop keeps its
+			// drag handle and never sees it.
+			let column = navigation.response.rect;
+			let colors = design::palette(ui);
+			let icon = if collapsed {
+				icons::Icon::ArrowRight
+			} else {
+				icons::Icon::ArrowLeft
+			};
+			let pos = egui::pos2(column.right() - 26.0, column.top() + 54.0);
+			let mut toggle = false;
+			egui::Area::new(egui::Id::unique("mobile-sidebar-toggle"))
+				.order(egui::Order::Middle)
+				.fixed_pos(pos)
+				.show(ui.ctx(), |ui| {
+					let (rect, response) =
+						ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::click());
+					ui.painter().circle_filled(
+						rect.center(),
+						14.0,
+						if response.hovered() {
+							colors.selected
+						} else {
+							colors.raised
+						},
+					);
+					icons::paint(ui.painter(), icon, rect.shrink(7.0), colors.text);
+					toggle = response.clicked();
+				});
+			if toggle {
+				self.mobile.toggle_sidebar();
+			}
+		}
 		if mobile_width.is_none() {
 			self.record_reading_sidebar(navigation.response.rect.width() - rail);
 		}
@@ -2648,6 +2697,14 @@ impl MessagingUi {
 		}
 		let screen = ctx.content_rect();
 		let width = (screen.width() - 24.0).clamp(280.0, 460.0);
+		// The drawer is an area, so it does not inherit the safe-area panels the
+		// conversation gets: keep it out from under the status bar and the
+		// gesture band by hand.
+		let (top, bottom) = self.mobile.insets(ctx);
+		let column = egui::Rect::from_min_size(
+			screen.min + egui::vec2(0.0, top),
+			egui::vec2(screen.width(), (screen.height() - top - bottom).max(160.0)),
+		);
 		let mut dismiss = false;
 		egui::Area::new(egui::Id::unique("mobile-navigation"))
 			.order(egui::Order::Middle)
@@ -2663,7 +2720,9 @@ impl MessagingUi {
 				if backdrop.clicked() {
 					dismiss = true;
 				}
-				self.navigation(ui, state, title, commands, Some(width));
+				ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
+					self.navigation(ui, state, title, commands, Some(width));
+				});
 			});
 		if dismiss {
 			self.mobile.close_nav();
@@ -3313,16 +3372,38 @@ impl MessagingUi {
 			colors.text
 		};
 		if response.clicked() {
-			self.mobile.open_nav();
+			self.mobile.open_nav(self.navigation_channel);
 		}
-		let painter = ui.painter();
-		for offset in [-6.0, 0.0, 6.0] {
-			let center = rect.center() + egui::vec2(0.0, offset);
-			painter.rect_filled(
-				egui::Rect::from_center_size(center, egui::vec2(18.0, 2.0)),
-				1.0,
-				color,
-			);
+		menu_bars(ui.painter(), rect, color);
+	}
+
+	/// The same button floating over a view with no channel header, such as the
+	/// friend list, so there is always a way back to the drawer.
+	fn mobile_floating_menu(&mut self, ui: &mut egui::Ui) {
+		let inset = self.mobile.insets(ui.ctx()).0;
+		let pos = ui.max_rect().left_top() + egui::vec2(6.0, inset + 6.0);
+		let colors = design::palette(ui);
+		let mut clicked = false;
+		egui::Area::new(egui::Id::unique("mobile-floating-menu"))
+			.order(egui::Order::Middle)
+			.fixed_pos(pos)
+			.show(ui.ctx(), |ui| {
+				let (rect, response) =
+					ui.allocate_exact_size(egui::Vec2::splat(44.0), egui::Sense::click());
+				ui.painter().circle_filled(
+					rect.center(),
+					22.0,
+					if response.hovered() || response.is_pointer_button_down_on() {
+						colors.selected
+					} else {
+						colors.raised
+					},
+				);
+				menu_bars(ui.painter(), rect, colors.text);
+				clicked = response.clicked();
+			});
+		if clicked {
+			self.mobile.open_nav(self.navigation_channel);
 		}
 	}
 
@@ -5576,7 +5657,28 @@ impl MessagingUi {
 		// A theme switch reinstalls the style, so the touch metrics self-heal here.
 		self.mobile.ensure_metrics(ui.ctx());
 		let mobile = self.mobile.update(ui.ctx());
-		self.mobile.gestures(ui.ctx());
+		self.mobile.drop_text_input_outside_focus(ui.ctx());
+		let overlay_open = egui::Popup::is_any_open(ui.ctx())
+			|| self.settings.open
+			|| self.server_settings.is_open()
+			|| self.profile.open_user().is_some()
+			|| ui.ctx().memory(|memory| memory.focused().is_some());
+		self.mobile.gestures(ui.ctx(), self.navigation_channel);
+		if mobile {
+			// Denial's edge pull shows an Android-style back bubble and delivers
+			// Escape. With nothing stacked over the conversation that means "up":
+			// close the drawer, or open it from a chat.
+			let escape = ui.ctx().input(|input| input.key_pressed(egui::Key::Escape));
+			if escape && self.mobile.nav_open() {
+				ui.ctx()
+					.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+				self.mobile.close_nav();
+			} else if escape && !overlay_open {
+				ui.ctx()
+					.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+				self.mobile.open_nav(self.navigation_channel);
+			}
+		}
 		self.avatars.sync_pass(ui.ctx().cumulative_pass_nr());
 		self.clear_inactive_composer_undo(ui.ctx(), state.generation, state.selected);
 		interface_tweaks::publish(ui.ctx(), &self.interface_tweaks);
@@ -5900,6 +6002,27 @@ impl MessagingUi {
 		if self.shows_title_bar() && !mobile {
 			self.title_bar(ui, state, &mut commands, &title);
 		}
+		if mobile {
+			// The shell paints its status bar and gesture band over the surface,
+			// so the app keeps those strips clear instead of hiding controls
+			// underneath them.
+			let (top, bottom) = self.mobile.insets(ui.ctx());
+			let fill = design::window_palette(ui).chat;
+			if top > 0.5 {
+				egui::Panel::top("mobile-safe-top")
+					.exact_size(top)
+					.show_separator_line(false)
+					.frame(egui::Frame::new().fill(fill).inner_margin(0))
+					.show(ui, |_| {});
+			}
+			if bottom > 0.5 {
+				egui::Panel::bottom("mobile-safe-bottom")
+					.exact_size(bottom)
+					.show_separator_line(false)
+					.frame(egui::Frame::new().fill(fill).inner_margin(0))
+					.show(ui, |_| {});
+			}
+		}
 		// A plugin's declarative interface stands in for the navigation, conversation and member
 		// panes; the dialogs above and the overlays after the panes still run.
 		if let Some(interface) = self.plugin_interface.clone() {
@@ -5926,10 +6049,13 @@ impl MessagingUi {
 		// Server rail and channel list share one resizable column so the account card can
 		// span both, like Discord's bottom-left user pill. A phone shows the same column
 		// as a drawer instead; the conversation gets the whole width.
-		if mobile {
-			self.mobile.track_selection(state.selected);
-		} else {
+		// Landscape and tablets keep the column beside the conversation; a
+		// portrait phone hides it behind the drawer.
+		let inline_navigation = !mobile || self.mobile.inline_navigation(ui.ctx());
+		if inline_navigation {
 			self.navigation(ui, state, &title, &mut commands, None);
+		} else {
+			self.mobile.track_selection(state.selected);
 		}
 		// After the sidebar check: remembering a visit does not change the channel list.
 		self.sync_last_channels(state);
@@ -6204,6 +6330,9 @@ impl MessagingUi {
 				if state.selected.is_none() && self.guild.is_none() {
 					self.call_bar(ui, state, &mut commands, None);
 					self.timeline.download.show_status(ui);
+					if mobile {
+						self.mobile_floating_menu(ui);
+					}
 					self.friends_page(ui, state, &mut commands);
 					return;
 				}
@@ -6329,7 +6458,7 @@ impl MessagingUi {
 				}
 				self.conversation(ui, state, channel, &mut commands, message_fill);
 			});
-		if mobile {
+		if mobile && !inline_navigation {
 			self.mobile_drawer(&ctx, state, &title, &mut commands);
 		}
 		self.show_overlays(
@@ -12159,3 +12288,15 @@ pub fn debug_pr565(mut state: State, mut user: model::User) {
 
 #[cfg(all(debug_assertions, feature = "demo"))]
 pub use timeline::debug_copy_feedback_check;
+
+/// Three bars: the phone's way into the navigation drawer.
+fn menu_bars(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32) {
+	for offset in [-6.0, 0.0, 6.0] {
+		let center = rect.center() + egui::vec2(0.0, offset);
+		painter.rect_filled(
+			egui::Rect::from_center_size(center, egui::vec2(18.0, 2.0)),
+			1.0,
+			color,
+		);
+	}
+}
