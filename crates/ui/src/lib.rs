@@ -291,6 +291,9 @@ pub struct MessagingUi {
 	/// Height of the on-screen keyboard over the surface, in egui points, as
 	/// reported by Denial's `denial_keyboard_inset_v1`. Zero elsewhere.
 	pub keyboard_inset: f32,
+	/// How long the shell takes to slide the keyboard, so the composer moves in
+	/// step instead of snapping. Zero means an immediate change.
+	pub keyboard_inset_ms: u32,
 	/// Interface tweaks switched on by enabled plugins.
 	interface_tweaks: std::sync::Arc<std::collections::BTreeSet<extensions::InterfaceTweak>>,
 	poll_creator: polls::Creator,
@@ -6045,10 +6048,16 @@ impl MessagingUi {
 					.show(ui, |_| {});
 			}
 			// The shell paints its keyboard over the surface instead of resizing
-			// it, so the composer moves up by the reported height.
-			if self.keyboard_inset > 0.5 {
+			// it, so the composer moves up by the reported height. The event's
+			// duration lets the layout ride the keyboard's own animation.
+			let keyboard = ui.ctx().animate_value_with_time(
+				egui::Id::unique("mobile-keyboard-height"),
+				self.keyboard_inset,
+				f32::from(u16::try_from(self.keyboard_inset_ms).unwrap_or(0)) / 1000.0,
+			);
+			if keyboard > 0.5 {
 				egui::Panel::bottom("mobile-keyboard")
-					.exact_size(self.keyboard_inset)
+					.exact_size(keyboard)
 					.show_separator_line(false)
 					.frame(egui::Frame::new().fill(fill).inner_margin(0))
 					.show(ui, |_| {});
