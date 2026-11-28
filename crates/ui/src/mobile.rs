@@ -322,4 +322,34 @@ mod tests {
 		mobile.track_selection(Some(model::Id(2)));
 		assert!(mobile.nav_open());
 	}
+
+	#[test]
+	fn a_panel_fits_inside_the_drawer_area() {
+		// The drawer draws the navigation column's `Panel` inside an `Area`. If
+		// that stops being legal in a future egui, this fails loudly instead of
+		// leaving a blank drawer on the phone.
+		let ctx = egui::Context::default();
+		let size = egui::vec2(411.0, 891.0);
+		for _ in 0..2 {
+			let input = egui::RawInput {
+				screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+				focused: true,
+				..Default::default()
+			};
+			ctx.run_ui(input, |ui| {
+				egui::Area::new(egui::Id::unique("drawer"))
+					.fixed_pos(egui::Pos2::ZERO)
+					.show(ui.ctx(), |ui| {
+						ui.set_min_size(size);
+						ui.set_max_size(size);
+						egui::Panel::left("drawer-column")
+							.exact_size(380.0)
+							.show(ui, |ui| {
+								ui.label("channels");
+							});
+					});
+			})
+			.drop_without_applying_deltas();
+		}
+	}
 }
