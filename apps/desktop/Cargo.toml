@@ -13,6 +13,7 @@ developer-session = []
 demo = ["dep:test-support", "ui/demo"]
 
 [dependencies]
+raw-window-handle = "0.6"
 diagnostics.workspace = true
 extensions.workspace = true
 serde.workspace = true

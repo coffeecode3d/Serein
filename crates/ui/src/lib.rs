@@ -288,6 +288,9 @@ pub const DEFAULT_IDLE_TIMEOUT_SECS: u32 = 10 * 60;
 pub struct MessagingUi {
 	/// Phone and tablet layout state; a desktop session never leaves `Desktop`.
 	pub mobile: mobile::Mobile,
+	/// Height of the on-screen keyboard over the surface, in egui points, as
+	/// reported by Denial's `denial_keyboard_inset_v1`. Zero elsewhere.
+	pub keyboard_inset: f32,
 	/// Interface tweaks switched on by enabled plugins.
 	interface_tweaks: std::sync::Arc<std::collections::BTreeSet<extensions::InterfaceTweak>>,
 	poll_creator: polls::Creator,
@@ -2548,7 +2551,7 @@ impl MessagingUi {
 		panel = match mobile_width {
 			// A drawer keeps its width: the phone decides how much of the
 			// conversation stays visible beside it.
-			Some(width) if collapsed => panel
+			Some(_width) if collapsed => panel
 				.resizable(false)
 				.default_size(rail)
 				.size_range(rail..=rail),
@@ -3385,7 +3388,7 @@ impl MessagingUi {
 		let colors = design::palette(ui);
 		let mut clicked = false;
 		egui::Area::new(egui::Id::unique("mobile-floating-menu"))
-			.order(egui::Order::Middle)
+			.order(egui::Order::Foreground)
 			.fixed_pos(pos)
 			.show(ui.ctx(), |ui| {
 				let (rect, response) =
@@ -6022,6 +6025,15 @@ impl MessagingUi {
 					.frame(egui::Frame::new().fill(fill).inner_margin(0))
 					.show(ui, |_| {});
 			}
+			// The shell paints its keyboard over the surface instead of resizing
+			// it, so the composer moves up by the reported height.
+			if self.keyboard_inset > 0.5 {
+				egui::Panel::bottom("mobile-keyboard")
+					.exact_size(self.keyboard_inset)
+					.show_separator_line(false)
+					.frame(egui::Frame::new().fill(fill).inner_margin(0))
+					.show(ui, |_| {});
+			}
 		}
 		// A plugin's declarative interface stands in for the navigation, conversation and member
 		// panes; the dialogs above and the overlays after the panes still run.
@@ -6330,9 +6342,6 @@ impl MessagingUi {
 				if state.selected.is_none() && self.guild.is_none() {
 					self.call_bar(ui, state, &mut commands, None);
 					self.timeline.download.show_status(ui);
-					if mobile {
-						self.mobile_floating_menu(ui);
-					}
 					self.friends_page(ui, state, &mut commands);
 					return;
 				}
@@ -6460,6 +6469,11 @@ impl MessagingUi {
 			});
 		if mobile && !inline_navigation {
 			self.mobile_drawer(&ctx, state, &title, &mut commands);
+		}
+		if mobile && !inline_navigation && !self.mobile.nav_open() && state.selected.is_none() {
+			// The friend list and the DM list draw no channel header, so the
+			// drawer button has to come from outside them.
+			self.mobile_floating_menu(ui);
 		}
 		self.show_overlays(
 			ui,

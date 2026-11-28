@@ -6418,6 +6418,7 @@ dependencies = [
  "png",
  "qrcodegen",
  "rasterlottie",
+ "raw-window-handle",
  "resvg",
  "rtrb",
  "semver",

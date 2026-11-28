@@ -15,6 +15,8 @@ mod clipboard;
 mod components_demo;
 mod connection;
 mod credentials;
+#[cfg(target_os = "linux")]
+mod denial_inset;
 #[cfg(feature = "demo")]
 mod dm_demo;
 mod downloads;
@@ -1095,6 +1097,10 @@ impl SessionEnd {
 /// Window placement, scale, monitor size and focus; any change re-reads the monitor's refresh rate.
 type MonitorKey = (Option<egui::Rect>, Option<f32>, Option<egui::Vec2>, bool);
 struct Desktop {
+	/// Denial reports the on-screen keyboard's covered height here; `None` on
+	/// compositors without the protocol.
+	#[cfg(target_os = "linux")]
+	keyboard_inset: Option<denial_inset::KeyboardInset>,
 	proxy_auth: proxy_auth::Authentication,
 	api_proxy: tokio::sync::watch::Sender<Option<discord_api::proxy::ApiProxy>>,
 	extensions: extension_bridge::Bridge,
@@ -2707,7 +2713,11 @@ impl Desktop {
 			.ok()
 			.map(|menu| (menu, ui::i18n::Language::System))
 		};
+		#[cfg(target_os = "linux")]
+		let keyboard_inset = attach_keyboard_inset(cc);
 		Ok(Self {
+			#[cfg(target_os = "linux")]
+			keyboard_inset,
 			proxy_auth: proxy_auth::Authentication::default(),
 			api_proxy: tokio::sync::watch::channel(None).0,
 			extensions: extension_bridge::Bridge::default(),
@@ -7110,6 +7120,16 @@ impl eframe::App for Desktop {
 			if self.app_settings.state.failed {
 				self.messaging.notification_sound_status = "Could not save device notification settings. Changes apply only until restart.";
 			}
+			#[cfg(target_os = "linux")]
+			{
+				// The protocol reports surface-logical pixels; egui points apply
+				// the user's zoom on top of the compositor's scale.
+				let points = self
+					.keyboard_inset
+					.as_ref()
+					.map_or(0.0, |inset| inset.height() as f32 * ctx.zoom_factor());
+				self.messaging.keyboard_inset = points;
+			}
 			let mut commands = self.messaging.show(ui, &mut self.state);
 			interface_size = self.messaging.plugin_interface_size();
 			self.extensions.cancel_stale_message_events(&self.state);
@@ -8295,5 +8315,26 @@ mod tests {
 				ids: vec![model::Id(1000)]
 			}
 		));
+	}
+}
+
+/// Bind Denial's keyboard inset protocol to the window eframe created.
+///
+/// Only the mobile shell reports a height, and only to clients that ask; every
+/// other compositor leaves this `None` and the client behaves as before.
+#[cfg(target_os = "linux")]
+fn attach_keyboard_inset(cc: &eframe::CreationContext<'_>) -> Option<denial_inset::KeyboardInset> {
+	use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+	if !platform::mobile_session() {
+		return None;
+	}
+	let handle = cc.window_handle().ok()?;
+	let RawWindowHandle::Wayland(wayland) = handle.as_raw() else {
+		return None;
+	};
+	// SAFETY: both pointers belong to the winit window this frame is running
+	// under, and this runs on winit's event-loop thread before the first frame.
+	unsafe {
+		denial_inset::KeyboardInset::attach(wayland.display.as_ptr(), wayland.surface.as_ptr())
 	}
 }
