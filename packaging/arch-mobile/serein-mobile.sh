@@ -28,4 +28,6 @@ export SEREIN_SAFE_TOP SEREIN_SAFE_BOTTOM
 : "${SEREIN_DATA_DIR:=$HOME/.local/share/serein}"
 export SEREIN_DATA_DIR
 
-exec /usr/bin/serein "$@"
+# PATH lookup: the package installs /usr/bin/serein, a source build may only
+# be symlinked into /usr/local/bin.
+exec serein "$@"
