@@ -54,7 +54,10 @@ struct wl_registry_listener {
 
 #[repr(C)]
 struct inset_listener {
-	inset: extern "C" fn(*mut c_void, u32, u32),
+	// Wayland event callbacks are (data, object, ...args). Dropping the object
+	// shifts every argument by one pointer, which is how a pointer's low half
+	// arrived here as a keyboard height.
+	inset: extern "C" fn(*mut c_void, *mut c_void, u32, u32),
 }
 
 #[link(name = "wayland-client")]
@@ -321,7 +324,7 @@ extern "C" fn registry_global(
 
 extern "C" fn registry_remove(_data: *mut c_void, _registry: *mut c_void, _name: u32) {}
 
-extern "C" fn keyboard_inset(data: *mut c_void, height: u32, duration: u32) {
+extern "C" fn keyboard_inset(data: *mut c_void, _object: *mut c_void, height: u32, duration: u32) {
 	if data.is_null() {
 		return;
 	}
