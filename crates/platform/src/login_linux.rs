@@ -271,8 +271,13 @@ impl LoginView {
 			.title("Discord sign-in · Serein")
 			.default_width(900)
 			.default_height(700)
-			.child(&view)
-			.build();
+			.child(&view);
+		// A phone has no title bar to drag and no room for a 900×700 page.
+		let window = if crate::mobile_session() {
+			window.maximized(true).build()
+		} else {
+			window.build()
+		};
 		let weak_window = window.downgrade();
 		view.connect_close(move |_| {
 			if let Some(window) = weak_window.upgrade() {

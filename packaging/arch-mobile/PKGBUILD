@@ -1,0 +1,68 @@
+# Maintainer: you <you@example.com>
+# Mobile (aarch64) build of Serein for Denial / Omarchy Mobile.
+#
+# Build from a checkout of this fork instead of upstream: the mobile form
+# factor lives on this branch. Point `source` at your own remote before
+# publishing the package.
+
+pkgname=serein-mobile-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Native Discord client (egui + wgpu), mobile build for Denial's shell"
+arch=('aarch64' 'x86_64')
+url="https://github.com/ViceVerse-cz/Serein"
+license=('MIT' 'Apache-2.0')
+depends=(
+  'gtk4'
+  'webkitgtk-6.0'
+  'alsa-lib'
+  'libxkbcommon'
+  'fontconfig'
+  'vulkan-icd-loader'
+  'hicolor-icon-theme'
+)
+makedepends=(
+  'git'
+  'cmake'
+  'clang'
+  'libclang'
+  'pkgconf'
+  'rust'
+  'python'
+)
+provides=('serein')
+conflicts=('serein')
+options=('!lto')
+source=("serein-mobile::git+https://github.com/ViceVerse-cz/Serein.git#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd serein-mobile
+  printf 'r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd serein-mobile
+  # A Tensor G2 with 12 GiB will not enjoy 12 parallel BoringSSL C++ jobs.
+  export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+  export CARGO_NET_GIT_FETCH_WITH_CLI=true
+  cargo build --release --locked -p serein
+}
+
+package() {
+  cd serein-mobile
+  install -Dm755 target/release/serein "$pkgdir/usr/bin/serein"
+
+  install -Dm755 "$srcdir/serein-mobile.sh" "$pkgdir/usr/bin/serein-mobile"
+  install -Dm644 "$srcdir/serein.desktop" "$pkgdir/usr/share/applications/cz.viceverse.serein.desktop"
+
+  # Keep the app id stable: Denial and any portal work key off it.
+  for size in 32 64 128 256 512; do
+    install -Dm644 packaging/linux/hicolor/${size}x${size}/apps/serein.png \
+      "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/cz.viceverse.serein.png"
+  done
+
+  install -Dm644 LICENSE-MIT "$pkgdir/usr/share/licenses/$pkgname/LICENSE-MIT"
+  install -Dm644 LICENSE-APACHE "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE"
+  install -Dm644 docs/mobile.md "$pkgdir/usr/share/doc/$pkgname/mobile.md"
+}

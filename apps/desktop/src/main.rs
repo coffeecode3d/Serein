@@ -573,6 +573,7 @@ fn main() -> eframe::Result {
 	let icon = include_bytes!("../../../packaging/linux/hicolor/256x256/apps/serein.png").as_slice();
 	let options = eframe::NativeOptions {
 		viewport: {
+			let mobile = platform::mobile_session();
 			let builder = egui::ViewportBuilder::default()
 				// The custom Linux title bar needs alpha for its rounded corners.
 				.with_transparent(transparency_available || custom_title_bar)
@@ -586,13 +587,23 @@ fn main() -> eframe::Result {
 					cfg!(target_os = "linux")
 						&& window_geometry.is_some_and(|geometry| geometry.maximized),
 				)
-				.with_min_inner_size(app_settings::MIN_WINDOW_SIZE.map(|size| size as f32))
+				// A phone shell has no room for a 600-point minimum.
 				.with_active(!start_minimized)
 				.with_app_id("cz.viceverse.serein");
+			let builder = if mobile {
+				builder
+			} else {
+				builder.with_min_inner_size(app_settings::MIN_WINDOW_SIZE.map(|size| size as f32))
+			};
 			#[cfg(any(target_os = "windows", target_os = "linux"))]
 			let builder = builder
 				.with_icon(eframe::icon_data::from_png_bytes(icon).expect("bundled app icon"));
-			if cfg!(target_os = "macos") {
+			if mobile {
+				// Denial's mobile shell gives the app the whole panel and draws its
+				// own status bar and gestures over it, so the client asks for
+				// neither decorations nor a windowed size.
+				builder.with_decorations(false).with_fullscreen(true)
+			} else if cfg!(target_os = "macos") {
 				// Discord-style inline title bar: traffic lights sit over the app's own strip.
 				// eframe swaps in the egui logo when no icon is set; an empty icon keeps the
 				// bundle's Serein.icns in the Dock and app switcher.

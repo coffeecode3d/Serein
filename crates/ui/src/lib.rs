@@ -46,6 +46,7 @@ mod extension_server_actions;
 mod extensions_ui;
 mod interface_tweaks;
 mod interface_ui;
+pub mod mobile;
 mod new_message;
 pub mod proxy_auth;
 mod rich_presence;
@@ -285,6 +286,8 @@ pub const DEFAULT_IDLE_TIMEOUT_SECS: u32 = 10 * 60;
 
 #[derive(Default)]
 pub struct MessagingUi {
+	/// Phone and tablet layout state; a desktop session never leaves `Desktop`.
+	pub mobile: mobile::Mobile,
 	/// Interface tweaks switched on by enabled plugins.
 	interface_tweaks: std::sync::Arc<std::collections::BTreeSet<extensions::InterfaceTweak>>,
 	poll_creator: polls::Creator,
@@ -2506,6 +2509,167 @@ impl MessagingUi {
 			}
 		}
 	}
+	/// Server rail, channel list and account card as one column.
+	///
+	/// Desktop draws it as the resizable left panel. A phone draws the same
+	/// column at a fixed width in [`Self::mobile_drawer`].
+	fn navigation(
+		&mut self,
+		ui: &mut egui::Ui,
+		state: &mut State,
+		title: &str,
+		commands: &mut Vec<Command>,
+		mobile_width: Option<f32>,
+	) {
+		let background = design::window_palette(ui);
+		let rail = notifications::RAIL_WIDTH;
+		let sidebar_max = self.prepare_reading_sidebar(ui, "navigation", rail);
+		// See-through chrome paints each section once; a shared column coat would stack under
+		// the rail and account strip and make them denser than the title bar.
+		let layered = design::layered_sections(ui);
+		let mut panel = egui::Panel::left(if mobile_width.is_some() {
+			"navigation-mobile"
+		} else {
+			"navigation"
+		})
+		.show_separator_line(!design::has_window_background(ui))
+		.frame(
+			egui::Frame::new()
+				.fill(if layered {
+					egui::Color32::TRANSPARENT
+				} else {
+					background.base
+				})
+				.inner_margin(0),
+		);
+		panel = match mobile_width {
+			// A drawer keeps its width: the phone decides how much of the
+			// conversation stays visible beside it.
+			Some(width) => panel
+				.resizable(false)
+				.default_size(width)
+				.size_range(width..=width),
+			None => panel
+				.resizable(true)
+				.default_size(
+					rail + f32::from(self.reading_preferences.sidebar_width).min(sidebar_max),
+				)
+				.size_range(rail + 190.0..=rail + sidebar_max),
+		};
+		let navigation = panel.show(ui, |ui| {
+			egui::Panel::bottom("account-footer")
+				.show_separator_line(false)
+				.frame(
+					egui::Frame::new()
+						// Over a window image the card's strip continues the channel list;
+						// over desktop transparency it is the rail's material, like the title bar.
+						.fill(if design::has_window_background(ui) {
+							design::section_surface(
+								ui,
+								background.sidebar,
+								design::ImageSection::ChannelList,
+							)
+						} else if layered {
+							design::section_surface(
+								ui,
+								background.base,
+								design::ImageSection::ServerList,
+							)
+						} else {
+							egui::Color32::TRANSPARENT
+						})
+						.inner_margin(egui::Margin {
+							left: 8,
+							right: 8,
+							top: 8,
+							bottom: 8,
+						}),
+				)
+				.show(ui, |ui| self.account_card(ui, state, commands));
+			self.notification_rail(ui, state, commands);
+			// The lists sit on their own rounded surface beside the rail, above the card.
+			let lists = ui.available_rect_before_wrap();
+			// A window image continues the lists into the card strip, so only it stays square.
+			let rounded = !design::has_window_background(ui);
+			ui.painter().rect_filled(
+				lists,
+				if rounded {
+					egui::CornerRadius {
+						nw: 8,
+						sw: 8,
+						..Default::default()
+					}
+				} else {
+					egui::CornerRadius::ZERO
+				},
+				design::section_surface(ui, background.sidebar, design::ImageSection::ChannelList),
+			);
+			if rounded && layered {
+				// No column coat sits under the corners, so the rail's material fills the
+				// notches and the curve still reads from the title bar into the account strip.
+				let notch =
+					design::section_surface(ui, background.base, design::ImageSection::ServerList);
+				for (corner, inward) in [
+					(lists.left_top(), egui::vec2(1.0, 1.0)),
+					(lists.left_bottom(), egui::vec2(1.0, -1.0)),
+				] {
+					design::paint_corner_notch(ui.painter(), corner, inward, 8.0, notch);
+				}
+			}
+			self.sidebar(ui, state, title, commands);
+		});
+		if mobile_width.is_none() {
+			self.record_reading_sidebar(navigation.response.rect.width() - rail);
+		}
+		if self.channel_preferences_changed {
+			self.channel_cache.invalidate();
+		}
+	}
+
+	/// The navigation column over the conversation, dimmed behind it.
+	///
+	/// Denial's mobile shell gives the app no window chrome, so this drawer plus
+	/// the header's menu button is the whole navigation model on a phone.
+	fn mobile_drawer(
+		&mut self,
+		ctx: &egui::Context,
+		state: &mut State,
+		title: &str,
+		commands: &mut Vec<Command>,
+	) {
+		if !self.mobile.nav_open() {
+			return;
+		}
+		// Settings and server settings are full screens of their own; the drawer
+		// must not sit on top of them.
+		if self.settings.open || self.server_settings.is_open() {
+			self.mobile.close_nav();
+			return;
+		}
+		let screen = ctx.content_rect();
+		let width = (screen.width() - 24.0).clamp(280.0, 460.0);
+		let mut dismiss = false;
+		egui::Area::new(egui::Id::unique("mobile-navigation"))
+			.order(egui::Order::Middle)
+			.fixed_pos(screen.min)
+			.show(ctx, |ui| {
+				ui.set_clip_rect(screen);
+				ui.set_min_size(screen.size());
+				ui.set_max_size(screen.size());
+				let backdrop =
+					ui.interact(screen, ui.scope_id().with("backdrop"), egui::Sense::click());
+				ui.painter()
+					.rect_filled(backdrop.rect, 0, egui::Color32::from_black_alpha(150));
+				if backdrop.clicked() {
+					dismiss = true;
+				}
+				self.navigation(ui, state, title, commands, Some(width));
+			});
+		if dismiss {
+			self.mobile.close_nav();
+		}
+	}
+
 	/// Channel sidebar: context header, scrolling list and the account card.
 	fn sidebar(
 		&mut self,
@@ -3134,6 +3298,34 @@ impl MessagingUi {
 			});
 	}
 
+	/// Three bars that open the navigation drawer.
+	///
+	/// The phone has no always-visible rail, so this is the one navigation
+	/// affordance in the conversation header. Drawn by hand because the icon set
+	/// has no menu glyph and the phone should not carry a desktop hover state.
+	fn mobile_menu_button(&mut self, ui: &mut egui::Ui) {
+		let size = egui::Vec2::splat(ui.spacing().interact_size.y);
+		let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+		let colors = design::palette(ui);
+		let color = if response.hovered() || response.is_pointer_button_down_on() {
+			colors.text_strong
+		} else {
+			colors.text
+		};
+		if response.clicked() {
+			self.mobile.open_nav();
+		}
+		let painter = ui.painter();
+		for offset in [-6.0, 0.0, 6.0] {
+			let center = rect.center() + egui::vec2(0.0, offset);
+			painter.rect_filled(
+				egui::Rect::from_center_size(center, egui::vec2(18.0, 2.0)),
+				1.0,
+				color,
+			);
+		}
+	}
+
 	/// The header's avatar, name and actions; the DM call stage draws it over the call.
 	pub(crate) fn channel_header_row(
 		&mut self,
@@ -3153,6 +3345,9 @@ impl MessagingUi {
 		let shortcuts_available = self.shortcuts_available(state);
 		ui.horizontal_centered(|ui| {
 			ui.spacing_mut().item_spacing.x = 8.0;
+			if self.mobile.form().is_mobile() {
+				self.mobile_menu_button(ui);
+			}
 			let voice_chat_label = language.text(if self.voice_chat_open {
 				"hide-chat"
 			} else {
@@ -5378,6 +5573,10 @@ impl MessagingUi {
 	/// Draws one frame of the signed-in client and returns the commands it produced for the
 	/// service layer.
 	pub fn show(&mut self, ui: &mut egui::Ui, state: &mut State) -> Vec<Command> {
+		// A theme switch reinstalls the style, so the touch metrics self-heal here.
+		self.mobile.ensure_metrics(ui.ctx());
+		let mobile = self.mobile.update(ui.ctx());
+		self.mobile.gestures(ui.ctx());
 		self.avatars.sync_pass(ui.ctx().cumulative_pass_nr());
 		self.clear_inactive_composer_undo(ui.ctx(), state.generation, state.selected);
 		interface_tweaks::publish(ui.ctx(), &self.interface_tweaks);
@@ -5698,7 +5897,7 @@ impl MessagingUi {
 			.guild
 			.and_then(|id| state.guild(id))
 			.map_or_else(|| language.text("direct-messages"), |g| g.name.clone());
-		if self.shows_title_bar() {
+		if self.shows_title_bar() && !mobile {
 			self.title_bar(ui, state, &mut commands, &title);
 		}
 		// A plugin's declarative interface stands in for the navigation, conversation and member
@@ -5725,98 +5924,12 @@ impl MessagingUi {
 			return commands;
 		}
 		// Server rail and channel list share one resizable column so the account card can
-		// span both, like Discord's bottom-left user pill.
-		let rail = notifications::RAIL_WIDTH;
-		let sidebar_max = self.prepare_reading_sidebar(ui, "navigation", rail);
-		// See-through chrome paints each section once; a shared column coat would stack under
-		// the rail and account strip and make them denser than the title bar.
-		let layered = design::layered_sections(ui);
-		let navigation = egui::Panel::left("navigation")
-			.resizable(true)
-			.show_separator_line(!design::has_window_background(ui))
-			.default_size(rail + f32::from(self.reading_preferences.sidebar_width).min(sidebar_max))
-			.size_range(rail + 190.0..=rail + sidebar_max)
-			.frame(
-				egui::Frame::new()
-					.fill(if layered {
-						egui::Color32::TRANSPARENT
-					} else {
-						background.base
-					})
-					.inner_margin(0),
-			)
-			.show(ui, |ui| {
-				egui::Panel::bottom("account-footer")
-					.show_separator_line(false)
-					.frame(
-						egui::Frame::new()
-							// Over a window image the card's strip continues the channel list;
-							// over desktop transparency it is the rail's material, like the title bar.
-							.fill(if design::has_window_background(ui) {
-								design::section_surface(
-									ui,
-									background.sidebar,
-									design::ImageSection::ChannelList,
-								)
-							} else if layered {
-								design::section_surface(
-									ui,
-									background.base,
-									design::ImageSection::ServerList,
-								)
-							} else {
-								egui::Color32::TRANSPARENT
-							})
-							.inner_margin(egui::Margin {
-								left: 8,
-								right: 8,
-								top: 8,
-								bottom: 8,
-							}),
-					)
-					.show(ui, |ui| self.account_card(ui, state, &mut commands));
-				self.notification_rail(ui, state, &mut commands);
-				// The lists sit on their own rounded surface beside the rail, above the card.
-				let lists = ui.available_rect_before_wrap();
-				// A window image continues the lists into the card strip, so only it stays square.
-				let rounded = !design::has_window_background(ui);
-				ui.painter().rect_filled(
-					lists,
-					if rounded {
-						egui::CornerRadius {
-							nw: 8,
-							sw: 8,
-							..Default::default()
-						}
-					} else {
-						egui::CornerRadius::ZERO
-					},
-					design::section_surface(
-						ui,
-						background.sidebar,
-						design::ImageSection::ChannelList,
-					),
-				);
-				if rounded && layered {
-					// No column coat sits under the corners, so the rail's material fills the
-					// notches and the curve still reads from the title bar into the account strip.
-					let notch = design::section_surface(
-						ui,
-						background.base,
-						design::ImageSection::ServerList,
-					);
-					for (corner, inward) in [
-						(lists.left_top(), egui::vec2(1.0, 1.0)),
-						(lists.left_bottom(), egui::vec2(1.0, -1.0)),
-					] {
-						design::paint_corner_notch(ui.painter(), corner, inward, 8.0, notch);
-					}
-				}
-				self.sidebar(ui, state, &title, &mut commands);
-			});
-		self.record_reading_sidebar(navigation.response.rect.width() - rail);
-		if self.channel_preferences_changed {
-			self.channel_cache.invalidate();
+		// span both, like Discord's bottom-left user pill. A phone shows the same column
+		// as a drawer instead; the conversation gets the whole width.
+		if mobile {
+			self.mobile.track_selection(state.selected);
+		} else {
+			self.navigation(ui, state, &title, &mut commands, None);
 		}
 		// After the sidebar check: remembering a visit does not change the channel list.
 		self.sync_last_channels(state);
@@ -6216,6 +6329,9 @@ impl MessagingUi {
 				}
 				self.conversation(ui, state, channel, &mut commands, message_fill);
 			});
+		if mobile {
+			self.mobile_drawer(&ctx, state, &title, &mut commands);
+		}
 		self.show_overlays(
 			ui,
 			state,

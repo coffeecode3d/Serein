@@ -46,6 +46,18 @@ pub use login_linux::LoginView;
 
 /// Logical height of the native header the desktop app draws above the login webview.
 pub const LOGIN_HEADER_HEIGHT: f32 = 56.0;
+
+/// Whether this launch is the mobile build on a phone or tablet shell.
+///
+/// `packaging/arch-mobile/serein-mobile.sh` sets `SEREIN_FORM_FACTOR`; the UI
+/// crate reads the same variable to pick its layout. An unset variable and
+/// `auto` both mean an ordinary desktop session.
+pub fn mobile_session() -> bool {
+	matches!(
+		std::env::var("SEREIN_FORM_FACTOR").as_deref(),
+		Ok("phone" | "mobile" | "tablet")
+	)
+}
 const SERVICE: &str = "cz.viceverse.serein";
 #[cfg(not(feature = "development-data"))]
 const ACCOUNT: &str = "discord-session";
