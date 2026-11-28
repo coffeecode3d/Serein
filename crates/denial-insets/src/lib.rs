@@ -218,7 +218,7 @@ impl KeyboardInset {
 				0,
 				std::ptr::null_mut::<c_void>(),
 			);
-			trace(&format!("get_registry -> {registry:p}"));
+			detail(&format!("get_registry -> {registry:p}"));
 			if registry.is_null() {
 				return None;
 			}
@@ -232,7 +232,7 @@ impl KeyboardInset {
 				(listener as *const wl_registry_listener).cast(),
 				shared,
 			);
-			trace(&format!("registry listener -> {added}"));
+			detail(&format!("registry listener -> {added}"));
 			if added < 0 {
 				return None;
 			}
@@ -242,9 +242,9 @@ impl KeyboardInset {
 			// inside a dispatch: the first delivers the globals and binds the
 			// manager, the second delivers the initial `inset` event.
 			let globals = wl_display_roundtrip(display_ref);
-			trace(&format!("roundtrip globals -> {globals}"));
+			detail(&format!("roundtrip globals -> {globals}"));
 			let initial = wl_display_roundtrip(display_ref);
-			trace(&format!("roundtrip initial inset -> {initial}"));
+			detail(&format!("roundtrip initial inset -> {initial}"));
 			let _ = wl_display_flush(display_ref);
 		}
 		Some(Self { height, duration })
@@ -261,8 +261,13 @@ impl KeyboardInset {
 	}
 }
 
-/// Opt-in tracing: `SEREIN_WAYLAND_DEBUG=1`.
+/// One line per inset change; a handful per session, so it always prints.
 fn trace(message: &str) {
+	eprintln!("[denial-insets] {message}");
+}
+
+/// Steps of the binding itself, which only matter while it is being fixed.
+fn detail(message: &str) {
 	if std::env::var_os("SEREIN_WAYLAND_DEBUG").is_some() {
 		eprintln!("[denial-insets] {message}");
 	}
@@ -284,7 +289,7 @@ extern "C" fn registry_global(
 		return;
 	}
 	let shared = data as *mut Shared;
-	trace("global seen: denial_insets_manager_v1");
+	detail("global seen: denial_insets_manager_v1");
 	unsafe {
 		let manager = wl_proxy_marshal_flags(
 			registry,
@@ -297,7 +302,7 @@ extern "C" fn registry_global(
 			MANAGER_VERSION,
 			std::ptr::null_mut::<c_void>(),
 		);
-		trace(&format!("bind -> {manager:p}"));
+		detail(&format!("bind -> {manager:p}"));
 		if manager.is_null() {
 			return;
 		}
@@ -310,7 +315,7 @@ extern "C" fn registry_global(
 			std::ptr::null_mut::<c_void>(),
 			(*shared).surface,
 		);
-		trace(&format!("inset object -> {inset:p}"));
+		detail(&format!("inset object -> {inset:p}"));
 		if inset.is_null() {
 			return;
 		}

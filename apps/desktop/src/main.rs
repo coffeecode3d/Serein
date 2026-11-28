@@ -8335,11 +8335,10 @@ fn attach_keyboard_inset(cc: &eframe::CreationContext<'_>) -> Option<denial_inse
 	if !platform::mobile_session() {
 		return None;
 	}
-	// Opt-in, because creating this object makes the shell stop lifting the
-	// window for the keyboard. Until Denial reports a non-zero height here, the
-	// shell's own lift is the behaviour that actually keeps the composer
-	// visible, so it stays the default.
-	if !std::env::var("SEREIN_KEYBOARD_INSET").is_ok_and(|value| value != "0") {
+	// On by default: the shell only reports a height to a surface that asked,
+	// and it stops lifting the window in exchange. SEREIN_KEYBOARD_INSET=0 turns
+	// it off for a compositor that would rather move the window itself.
+	if std::env::var("SEREIN_KEYBOARD_INSET").is_ok_and(|value| value == "0") {
 		return None;
 	}
 	let window = cc.window_handle().ok()?;
