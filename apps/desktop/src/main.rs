@@ -7122,10 +7122,17 @@ impl eframe::App for Desktop {
 			{
 				// The protocol reports surface-logical pixels; egui points apply
 				// the user's zoom on top of the compositor's scale.
-				let points = self
-					.keyboard_inset
-					.as_ref()
-					.map_or(0.0, |inset| inset.height() as f32 * ctx.zoom_factor());
+				// A fake height checks the layout half of the keyboard fix on a
+				// compositor that only raises its keyboard for a real finger.
+				let points = self.keyboard_inset.as_ref().map_or_else(
+					|| {
+						std::env::var("SEREIN_FAKE_KEYBOARD_INSET")
+							.ok()
+							.and_then(|value| value.trim().parse::<f32>().ok())
+							.unwrap_or(0.0)
+					},
+					|inset| inset.height() as f32 * ctx.zoom_factor(),
+				);
 				self.messaging.keyboard_inset = points;
 			}
 			let mut commands = self.messaging.show(ui, &mut self.state);

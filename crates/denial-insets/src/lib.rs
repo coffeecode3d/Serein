@@ -214,6 +214,7 @@ impl KeyboardInset {
 				0,
 				std::ptr::null_mut::<c_void>(),
 			);
+			trace(&format!("get_registry -> {registry:p}"));
 			if registry.is_null() {
 				return None;
 			}
@@ -248,6 +249,13 @@ impl KeyboardInset {
 	}
 }
 
+/// Opt-in tracing: `SEREIN_WAYLAND_DEBUG=1`.
+fn trace(message: &str) {
+	if std::env::var_os("SEREIN_WAYLAND_DEBUG").is_some() {
+		eprintln!("[denial-insets] {message}");
+	}
+}
+
 extern "C" fn registry_global(
 	data: *mut c_void,
 	registry: *mut c_void,
@@ -264,6 +272,7 @@ extern "C" fn registry_global(
 		return;
 	}
 	let shared = data as *mut Shared;
+	trace("global seen: denial_insets_manager_v1");
 	unsafe {
 		let manager = wl_proxy_marshal_flags(
 			registry,
@@ -276,6 +285,7 @@ extern "C" fn registry_global(
 			MANAGER_VERSION,
 			std::ptr::null_mut::<c_void>(),
 		);
+		trace(&format!("bind -> {manager:p}"));
 		if manager.is_null() {
 			return;
 		}
@@ -288,6 +298,7 @@ extern "C" fn registry_global(
 			std::ptr::null_mut::<c_void>(),
 			(*shared).surface,
 		);
+		trace(&format!("inset object -> {inset:p}"));
 		if inset.is_null() {
 			return;
 		}
@@ -306,6 +317,7 @@ extern "C" fn keyboard_inset(data: *mut c_void, height: u32, duration: u32) {
 		return;
 	}
 	let shared = unsafe { &*(data as *const Shared) };
+	trace(&format!("inset event: height={height} duration={duration}"));
 	shared.height.store(height, Ordering::Relaxed);
 	shared.duration.store(duration, Ordering::Relaxed);
 }
