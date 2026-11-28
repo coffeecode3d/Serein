@@ -30,4 +30,7 @@ export SEREIN_DATA_DIR
 
 # PATH lookup: the package installs /usr/bin/serein, a source build may only
 # be symlinked into /usr/local/bin.
-exec serein "$@"
+# Keep a log so a launch from the shell grid can be inspected afterwards.
+log="${XDG_CACHE_HOME:-$HOME/.cache}/serein-mobile.log"
+mkdir -p "$(dirname "$log")"
+exec serein "$@" >>"$log" 2>&1
