@@ -2692,17 +2692,22 @@ impl MessagingUi {
 		title: &str,
 		commands: &mut Vec<Command>,
 	) {
-		if !self.mobile.nav_open() {
-			return;
-		}
 		// Settings and server settings are full screens of their own; the drawer
 		// must not sit on top of them.
 		if self.settings.open || self.server_settings.is_open() {
 			self.mobile.close_nav();
+		}
+		// Slide rather than appear: the same motion the phone's own panels use,
+		// and it keeps the backdrop from popping.
+		let open = self.mobile.nav_open();
+		let slide =
+			ctx.animate_bool_with_time(egui::Id::unique("mobile-navigation-slide"), open, 0.18);
+		if slide <= 0.001 {
 			return;
 		}
 		let screen = ctx.content_rect();
 		let width = (screen.width() - 24.0).clamp(280.0, 460.0);
+		let offset = egui::vec2(-(1.0 - slide) * width, 0.0);
 		// The drawer is an area, so it does not inherit the safe-area panels the
 		// conversation gets: keep it out from under the status bar and the
 		// gesture band by hand.
@@ -2721,14 +2726,18 @@ impl MessagingUi {
 				ui.set_max_size(screen.size());
 				let backdrop =
 					ui.interact(screen, ui.scope_id().with("backdrop"), egui::Sense::click());
+				let alpha = (150.0 * slide) as u8;
 				ui.painter()
-					.rect_filled(backdrop.rect, 0, egui::Color32::from_black_alpha(150));
-				if backdrop.clicked() {
+					.rect_filled(backdrop.rect, 0, egui::Color32::from_black_alpha(alpha));
+				if backdrop.clicked() && open {
 					dismiss = true;
 				}
-				ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
-					self.navigation(ui, state, title, commands, Some(width));
-				});
+				ui.scope_builder(
+					egui::UiBuilder::new().max_rect(column.translate(offset)),
+					|ui| {
+						self.navigation(ui, state, title, commands, Some(width));
+					},
+				);
 			});
 		if dismiss {
 			self.mobile.close_nav();
@@ -5683,24 +5692,30 @@ impl MessagingUi {
 		self.mobile.ensure_metrics(ui.ctx());
 		let mobile = self.mobile.update(ui.ctx());
 		self.mobile.drop_text_input_outside_focus(ui.ctx());
-		let overlay_open = egui::Popup::is_any_open(ui.ctx())
+		// A dialog, menu or profile card is "on top"; a focused text field is not.
+		let modal_open = egui::Popup::is_any_open(ui.ctx())
 			|| self.settings.open
 			|| self.server_settings.is_open()
 			|| self.profile.open_user().is_some()
-			|| ui.ctx().memory(|memory| memory.focused().is_some());
+			|| ui.ctx().memory(|memory| memory.top_modal_layer().is_some());
+		let overlay_open = modal_open || ui.ctx().memory(|memory| memory.focused().is_some());
+		let _ = overlay_open;
 		self.mobile.gestures(ui.ctx(), self.navigation_channel);
 		if mobile {
 			// Denial's edge pull shows an Android-style back bubble and delivers
-			// Escape. With nothing stacked over the conversation that means "up":
-			// close the drawer, or open it from a chat.
+			// Escape, so this is the phone's back gesture. A focused composer is
+			// not a dialog: treating it as one made back do nothing at all.
 			let escape = ui.ctx().input(|input| input.key_pressed(egui::Key::Escape));
 			if escape && self.mobile.nav_open() {
 				ui.ctx()
 					.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
 				self.mobile.close_nav();
-			} else if escape && !overlay_open {
+			} else if escape && !modal_open {
 				ui.ctx()
 					.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+				// Back from a chat hides the shell keyboard and goes up to the
+				// channel list, like every phone client.
+				ui.ctx().memory_mut(|memory| memory.stop_text_input());
 				self.mobile.open_nav(self.navigation_channel);
 			}
 		}

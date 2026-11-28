@@ -81,8 +81,10 @@ impl FormFactor {
 const PHONE_PORTRAIT_POINTS: f32 = 411.0;
 /// Width a landscape phone should lay out at, in points.
 const PHONE_LANDSCAPE_POINTS: f32 = 900.0;
-/// Points from the left edge where a drag counts as "open the drawer".
-const EDGE_BAND: f32 = 24.0;
+/// Fraction of the width from the left edge where a drag counts as "open the
+/// drawer". Denial keeps a narrow band for its own edge gestures, so the app's
+/// own pull has to start just inside it.
+const OPEN_BAND: f32 = 0.3;
 /// Smallest touch target that feels right with a thumb.
 pub const TOUCH_TARGET: f32 = 44.0;
 
@@ -364,12 +366,16 @@ impl Mobile {
 		}
 		let dx = pos.x - press.x;
 		if self.nav_open {
-			if dx < -width * 0.18 {
+			// Any leftward drag closes it; the drawer covers most of the screen,
+			// so the usual "swipe the thing out the way you brought it in" works.
+			if dx < -width * 0.16 {
 				self.nav_open = false;
 			}
 			return;
 		}
-		if press.x > EDGE_BAND || dx <= width * 0.14 {
+		// From the left third, so the pull works even though the compositor owns
+		// the outermost pixels for its own back gesture.
+		if press.x > width * OPEN_BAND || dx <= width * 0.16 {
 			return;
 		}
 		self.open_nav(selected);

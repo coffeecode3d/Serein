@@ -456,6 +456,14 @@ pub(super) fn native(
 		false,
 		bytes,
 	);
+	if crate::mobile::touch_layout() {
+		// This is egui's raw selection entry point: it starts a selection from a
+		// press on the label and does not consult `selectable_labels`, so on a
+		// touch layout it must simply not run. Painting is all a message needs.
+		ui.painter()
+			.add(egui::epaint::TextShape::new(pos, galley, color));
+		return;
+	}
 	if !ui.ctx().plugin_or_default::<Selection>().lock().mapped {
 		egui::text_selection::LabelSelectionState::ordered_label_text_selection(
 			ui,

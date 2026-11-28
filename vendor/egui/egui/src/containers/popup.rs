@@ -653,6 +653,12 @@ impl<'a> Popup<'a> {
             // it is the normal case for the long context menus, so they scroll
             // inside the screen instead of running off the bottom of it.
             let touch_layout = ctx.options(|options| options.touch_layout);
+            if touch_layout {
+                // Menus inherit the button height; a 44-point row is a button,
+                // not a menu item, and makes a long menu a whole screen tall.
+                ui.spacing_mut().interact_size.y = 38.0;
+                ui.spacing_mut().button_padding = crate::vec2(10.0, 7.0);
+            }
             let inner = frame.show(ui, |ui| {
                 if touch_layout {
                     let max = (ui.ctx().content_rect().height() - 32.0).max(160.0);
