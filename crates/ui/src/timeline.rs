@@ -3119,6 +3119,7 @@ impl TimelineView {
 			}
 		}
 		let mut scroll = egui::ScrollArea::vertical()
+			.scroll_source(crate::scroll::source())
 			.id_salt(("timeline", state.selected))
 			.auto_shrink([false, false])
 			.animated(!self.instant_scrolling)

@@ -599,10 +599,11 @@ fn main() -> eframe::Result {
 			let builder = builder
 				.with_icon(eframe::icon_data::from_png_bytes(icon).expect("bundled app icon"));
 			if mobile {
-				// A normal, undecorated toplevel: Denial's mobile shell reserves the
-				// space for its status bar and, with the keyboard up, moves the window
-				// clear of it. Fullscreen would opt out of both.
-				builder.with_decorations(false).with_maximized(false)
+				// Denial only lifts a window and only reports keyboard insets for the
+				// primary window of its mobile scene, and a windowed toplevel is not
+				// it. Fullscreen makes the client primary; the shell's status bar then
+				// draws over the surface, which the client pads for itself.
+				builder.with_decorations(false).with_fullscreen(true)
 			} else if cfg!(target_os = "macos") {
 				// Discord-style inline title bar: traffic lights sit over the app's own strip.
 				// eframe swaps in the egui logo when no icon is set; an empty icon keeps the
@@ -1099,6 +1100,8 @@ struct Desktop {
 	/// compositors without the protocol.
 	#[cfg(target_os = "linux")]
 	keyboard_inset: Option<denial_insets::KeyboardInset>,
+	/// The synthetic touch that tells egui this display has a touch screen.
+	touch_declared: bool,
 	proxy_auth: proxy_auth::Authentication,
 	api_proxy: tokio::sync::watch::Sender<Option<discord_api::proxy::ApiProxy>>,
 	extensions: extension_bridge::Bridge,
@@ -2716,6 +2719,7 @@ impl Desktop {
 		Ok(Self {
 			#[cfg(target_os = "linux")]
 			keyboard_inset,
+			touch_declared: false,
 			proxy_auth: proxy_auth::Authentication::default(),
 			api_proxy: tokio::sync::watch::channel(None).0,
 			extensions: extension_bridge::Bridge::default(),
@@ -6117,6 +6121,32 @@ fn paint_only_requester(frame: &eframe::Frame) -> Option<eframe::PaintOnlyReques
 }
 
 impl eframe::App for Desktop {
+	/// Tell egui the display has a touch screen before the first frame.
+	///
+	/// `egui::InputState::has_touch_screen` is true only after it has *seen* a
+	/// `Event::Touch`, and that single fact decides two things: whether a finger
+	/// drag scrolls the enclosing scroller (`DragScroll::OnTouch`) or selects
+	/// text in the label underneath it. Denial advertises touch on its seat, but
+	/// a first-frame launch can run before any finger lands, and a desktop-sized
+	/// window is the wrong state to be stuck in. One touch far outside the
+	/// screen is enough, touches nothing, and is remembered for the session.
+	fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+		if self.touch_declared || !platform::mobile_session() {
+			return;
+		}
+		self.touch_declared = true;
+		let pos = egui::pos2(-4096.0, -4096.0);
+		for phase in [egui::TouchPhase::Start, egui::TouchPhase::End] {
+			raw.events.push(egui::Event::Touch {
+				device_id: egui::TouchDeviceId(0x5345_5245_494e),
+				id: egui::TouchId(0),
+				phase,
+				pos,
+				force: None,
+			});
+		}
+	}
+
 	fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
 		if self.window_transparent && effects_transparent() {
 			egui::Color32::TRANSPARENT.to_normalized_gamma_f32()

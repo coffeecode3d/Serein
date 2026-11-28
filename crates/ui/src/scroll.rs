@@ -122,6 +122,19 @@ pub struct Session {
 
 /// Scroll speed in points per second for a cursor `offset` points from the drive origin.
 /// Signed like `offset`. Dead zone is a gate, not subtracted.
+/// Scroll sources for the current form factor.
+///
+/// egui only enables drag scrolling when it has *seen* a touch device, and a
+/// compositor is free to deliver a finger as a pointer. On a touch layout the
+/// drag belongs to the scroller regardless.
+pub fn source() -> egui::scroll_area::ScrollSource {
+	let mut source = egui::scroll_area::ScrollSource::default();
+	if crate::mobile::touch_layout() {
+		source.drag = egui::scroll_area::DragScroll::Always;
+	}
+	source
+}
+
 pub fn speed(offset: f32) -> f32 {
 	let distance = offset.abs();
 	if distance <= DEAD_ZONE {
