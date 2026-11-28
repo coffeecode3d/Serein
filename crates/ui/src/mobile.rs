@@ -178,6 +178,12 @@ impl Mobile {
 		if form.is_mobile() {
 			self.apply_zoom(ctx);
 		}
+		// Everything touch-specific keys off this: the scroll areas' drag
+		// scrolling, the message bands' pointer transparency, the selection
+		// guards, the popup cap. It was never stored, so every one of those
+		// fixes was dead code and a finger still selected text.
+		TOUCH_LAYOUT.store(form.is_mobile(), Ordering::Relaxed);
+		ctx.options_mut(|options| options.touch_layout = form.is_mobile());
 		form.is_mobile()
 	}
 
@@ -386,6 +392,9 @@ impl Mobile {
 mod tests {
 	use super::*;
 
+	/// The touch flag is process-wide, so tests that drive it must take turns.
+	pub(super) static TOUCH_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 	fn touch() -> egui::Event {
 		egui::Event::Touch {
 			device_id: egui::TouchDeviceId(0),
@@ -397,6 +406,7 @@ mod tests {
 	}
 
 	fn frame(ctx: &egui::Context, size: egui::Vec2, events: Vec<egui::Event>) -> bool {
+		let _guard = TOUCH_LOCK.lock().unwrap_or_else(|error| error.into_inner());
 		let mut mobile = Mobile::default();
 		let mut form = false;
 		// Touch state is sticky across frames, so both frames run on one instance.
@@ -477,5 +487,65 @@ mod tests {
 			})
 			.drop_without_applying_deltas();
 		}
+	}
+}
+
+#[cfg(test)]
+mod touch_state_tests {
+	use super::*;
+
+	fn run(ctx: &Context, mobile: &mut Mobile, size: egui::Vec2, events: Vec<egui::Event>) -> bool {
+		let mut result = false;
+		ctx.run_ui(
+			egui::RawInput {
+				screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+				events,
+				focused: true,
+				..Default::default()
+			},
+			|ui| {
+				result = mobile.update(ui.ctx());
+			},
+		)
+		.drop_without_applying_deltas();
+		result
+	}
+
+	#[test]
+	fn a_phone_frame_sets_the_global_and_a_desktop_frame_clears_it() {
+		// Everything touch-specific reads this flag, and it once went several
+		// builds never being stored, which silently disabled all of it.
+		let touch = egui::Event::Touch {
+			device_id: egui::TouchDeviceId(7),
+			id: egui::TouchId(0),
+			phase: egui::TouchPhase::Start,
+			pos: egui::pos2(200.0, 400.0),
+			force: None,
+		};
+		let _guard = super::tests::TOUCH_LOCK
+			.lock()
+			.unwrap_or_else(|error| error.into_inner());
+		TOUCH_LAYOUT.store(false, Ordering::Relaxed);
+		let ctx = Context::default();
+		let mut mobile = Mobile::default();
+		assert!(run(
+			&ctx,
+			&mut mobile,
+			egui::vec2(411.0, 891.0),
+			vec![touch]
+		));
+		assert!(touch_layout(), "a phone frame must set the touch flag");
+		assert!(ctx.options(|options| options.touch_layout));
+
+		let ctx = Context::default();
+		let mut desktop = Mobile::default();
+		assert!(!run(
+			&ctx,
+			&mut desktop,
+			egui::vec2(1600.0, 1000.0),
+			Vec::new()
+		));
+		assert!(!touch_layout(), "a desktop frame must clear it");
+		assert!(!ctx.options(|options| options.touch_layout));
 	}
 }

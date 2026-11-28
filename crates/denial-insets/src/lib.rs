@@ -78,6 +78,7 @@ unsafe extern "C" {
 	fn wl_proxy_get_version(proxy: *mut c_void) -> u32;
 	fn wl_display_flush(display: *mut c_void) -> c_int;
 	fn wl_display_roundtrip(display: *mut c_void) -> c_int;
+	fn wl_display_dispatch_pending(display: *mut c_void) -> c_int;
 	static wl_surface_interface: wl_interface;
 	static wl_registry_interface: wl_interface;
 }
@@ -184,6 +185,7 @@ struct Shared {
 pub struct KeyboardInset {
 	height: Arc<AtomicU32>,
 	duration: Arc<AtomicU32>,
+	display: *mut c_void,
 }
 
 impl KeyboardInset {
@@ -247,7 +249,28 @@ impl KeyboardInset {
 			detail(&format!("roundtrip initial inset -> {initial}"));
 			let _ = wl_display_flush(display_ref);
 		}
-		Some(Self { height, duration })
+		Some(Self {
+			height,
+			duration,
+			display,
+		})
+	}
+
+	/// Delivers events that arrived since the last frame.
+	///
+	/// winit dispatches its own `wl_event_queue`, and these proxies live on the
+	/// display's *default* queue, so nothing would ever dispatch them after the
+	/// startup roundtrips: the object was created, the initial `inset` arrived,
+	/// and every later keyboard motion sat in the queue unseen. This dispatches
+	/// only the default queue, so winit's handlers cannot be re-entered.
+	pub fn pump(&self) {
+		if self.display.is_null() {
+			return;
+		}
+		unsafe {
+			let _ = wl_display_dispatch_pending(self.display);
+			let _ = wl_display_flush(self.display);
+		}
 	}
 
 	/// Height the keyboard covers, in surface-logical pixels.
