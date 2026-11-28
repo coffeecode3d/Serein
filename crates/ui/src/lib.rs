@@ -3556,6 +3556,25 @@ impl MessagingUi {
 							egui::Layout::left_to_right(egui::Align::Center),
 							|ui| self.search.header_input(ui, state, commands),
 						);
+					} else if self.mobile.form().is_mobile() {
+						// Discord's mobile header keeps an icon here: 144 points of
+						// search pill is a third of a 411-point row.
+						let search = ui
+							.add_enabled_ui(state.can_search(), |ui| {
+								icons::button(
+									ui,
+									icons::Icon::Search,
+									32.0,
+									&language.text("search"),
+								)
+							})
+							.inner;
+						if search.clicked() {
+							if state.archives.is_some() {
+								commands.push(state.clear_archives());
+							}
+							self.search.toggle(false);
+						}
 					} else {
 						// Search pill.
 						let (pill, response) =

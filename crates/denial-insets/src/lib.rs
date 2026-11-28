@@ -74,6 +74,7 @@ unsafe extern "C" {
 	) -> c_int;
 	fn wl_proxy_get_version(proxy: *mut c_void) -> u32;
 	fn wl_display_flush(display: *mut c_void) -> c_int;
+	fn wl_display_roundtrip(display: *mut c_void) -> c_int;
 	static wl_surface_interface: wl_interface;
 	static wl_registry_interface: wl_interface;
 }
@@ -223,16 +224,24 @@ impl KeyboardInset {
 				global: registry_global,
 				global_remove: registry_remove,
 			});
-			if wl_proxy_add_listener(
+			let added = wl_proxy_add_listener(
 				registry,
 				(listener as *const wl_registry_listener).cast(),
 				shared,
-			) < 0
-			{
+			);
+			trace(&format!("registry listener -> {added}"));
+			if added < 0 {
 				return None;
 			}
-			// Push the get_registry request now; winit's loop dispatches the
-			// global event on its next pass and we bind from there.
+			// The globals only arrive when the default queue is dispatched, and
+			// winit dispatches before the first frame rather than after this
+			// callback. Two blocking roundtrips do it here, while nothing else is
+			// inside a dispatch: the first delivers the globals and binds the
+			// manager, the second delivers the initial `inset` event.
+			let globals = wl_display_roundtrip(display_ref);
+			trace(&format!("roundtrip globals -> {globals}"));
+			let initial = wl_display_roundtrip(display_ref);
+			trace(&format!("roundtrip initial inset -> {initial}"));
 			let _ = wl_display_flush(display_ref);
 		}
 		Some(Self { height, duration })

@@ -7124,15 +7124,17 @@ impl eframe::App for Desktop {
 				// the user's zoom on top of the compositor's scale.
 				// A fake height checks the layout half of the keyboard fix on a
 				// compositor that only raises its keyboard for a real finger.
-				let points = self.keyboard_inset.as_ref().map_or_else(
-					|| {
-						std::env::var("SEREIN_FAKE_KEYBOARD_INSET")
-							.ok()
-							.and_then(|value| value.trim().parse::<f32>().ok())
-							.unwrap_or(0.0)
-					},
-					|inset| inset.height() as f32 * ctx.zoom_factor(),
-				);
+				let points = self
+					.keyboard_inset
+					.as_ref()
+					.map_or(0.0, |inset| inset.height() as f32 * ctx.zoom_factor());
+				// Debug override wins, so the layout can be checked without a
+				// compositor that raises its keyboard for an injected mouse.
+				let points = std::env::var("SEREIN_FAKE_KEYBOARD_INSET")
+					.ok()
+					.and_then(|value| value.trim().parse::<f32>().ok())
+					.unwrap_or(points);
+				let points = points;
 				self.messaging.keyboard_inset = points;
 			}
 			let mut commands = self.messaging.show(ui, &mut self.state);
