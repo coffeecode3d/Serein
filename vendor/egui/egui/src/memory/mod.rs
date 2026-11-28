@@ -403,7 +403,8 @@ impl Options {
         let Self {
             dark_style, // covered above
             light_style,
-            touch_layout,
+            // Carried by the destination options; nothing to migrate into it.
+            touch_layout: _,
             theme_preference,
             fallback_theme: _,
             system_theme: _,
