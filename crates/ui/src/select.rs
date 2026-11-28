@@ -712,7 +712,15 @@ pub fn request_copy(ctx: &egui::Context) {
 }
 
 pub(crate) fn band_sense() -> Sense {
-	Sense::CLICK | Sense::DRAG
+	// A finger dragging across a message is scrolling, not selecting: on a touch
+	// layout the band must not claim the drag, or the timeline stops scrolling
+	// wherever the text happens to be. Selection on touch belongs to a long
+	// press, which arrives as a secondary click.
+	if crate::mobile::touch_layout() {
+		Sense::CLICK
+	} else {
+		Sense::CLICK | Sense::DRAG
+	}
 }
 
 /// Paint a deferred widget galley, registering its selection unless a menu owns the pointer.

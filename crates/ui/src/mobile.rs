@@ -11,6 +11,18 @@
 //! needs and which screen is showing.
 
 use egui::{Context, Vec2};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Set while a mobile layout is active.
+///
+/// Some widgets need it without a `&Context` in reach: the chat selection bands
+/// in `select` ask this before letting a finger drag start a text selection.
+static TOUCH_LAYOUT: AtomicBool = AtomicBool::new(false);
+
+/// Whether the client is laid out for a finger right now.
+pub(crate) fn touch_layout() -> bool {
+	TOUCH_LAYOUT.load(Ordering::Relaxed)
+}
 
 /// Which kind of screen the client is drawing for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

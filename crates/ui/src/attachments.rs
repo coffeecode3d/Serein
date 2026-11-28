@@ -1387,8 +1387,15 @@ pub fn viewer(
 				} else {
 					egui::CursorIcon::ZoomIn
 				};
+				// A finger dragging over a picture is scrolling the timeline; panning
+				// belongs to the full-screen viewer, where the image is the whole view.
+				let media_sense = if crate::mobile::touch_layout() {
+					Sense::click()
+				} else {
+					Sense::click_and_drag()
+				};
 				let mut response = ui
-					.interact(image.rect, image.id.with("media"), Sense::click_and_drag())
+					.interact(image.rect, image.id.with("media"), media_sense)
 					.on_hover_cursor(cursor);
 				if show_hint {
 					response = response
