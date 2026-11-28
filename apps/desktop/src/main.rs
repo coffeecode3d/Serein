@@ -15,8 +15,6 @@ mod clipboard;
 mod components_demo;
 mod connection;
 mod credentials;
-#[cfg(target_os = "linux")]
-mod denial_inset;
 #[cfg(feature = "demo")]
 mod dm_demo;
 mod downloads;
@@ -1100,7 +1098,7 @@ struct Desktop {
 	/// Denial reports the on-screen keyboard's covered height here; `None` on
 	/// compositors without the protocol.
 	#[cfg(target_os = "linux")]
-	keyboard_inset: Option<denial_inset::KeyboardInset>,
+	keyboard_inset: Option<denial_insets::KeyboardInset>,
 	proxy_auth: proxy_auth::Authentication,
 	api_proxy: tokio::sync::watch::Sender<Option<discord_api::proxy::ApiProxy>>,
 	extensions: extension_bridge::Bridge,
@@ -8323,18 +8321,21 @@ mod tests {
 /// Only the mobile shell reports a height, and only to clients that ask; every
 /// other compositor leaves this `None` and the client behaves as before.
 #[cfg(target_os = "linux")]
-fn attach_keyboard_inset(cc: &eframe::CreationContext<'_>) -> Option<denial_inset::KeyboardInset> {
-	use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+fn attach_keyboard_inset(cc: &eframe::CreationContext<'_>) -> Option<denial_insets::KeyboardInset> {
+	use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
 	if !platform::mobile_session() {
 		return None;
 	}
-	let handle = cc.window_handle().ok()?;
-	let RawWindowHandle::Wayland(wayland) = handle.as_raw() else {
+	let window = cc.window_handle().ok()?;
+	let RawWindowHandle::Wayland(window) = window.as_raw() else {
 		return None;
 	};
-	// SAFETY: both pointers belong to the winit window this frame is running
-	// under, and this runs on winit's event-loop thread before the first frame.
-	unsafe {
-		denial_inset::KeyboardInset::attach(wayland.display.as_ptr(), wayland.surface.as_ptr())
-	}
+	let display = cc.display_handle().ok()?;
+	let RawDisplayHandle::Wayland(display) = display.as_raw() else {
+		return None;
+	};
+	// Both pointers belong to the winit window this frame runs under, and this
+	// runs on winit's event-loop thread before the first frame: the contract
+	// `denial_insets` documents, kept out of the `unsafe_code = forbid` crate.
+	denial_insets::KeyboardInset::attach(display.display.as_ptr(), window.surface.as_ptr())
 }

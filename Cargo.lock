@@ -1513,6 +1513,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "denial-insets"
+version = "0.1.0"
+
+[[package]]
 name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6396,6 +6400,7 @@ dependencies = [
  "arboard",
  "client-core",
  "cpal",
+ "denial-insets",
  "diagnostics",
  "discord-api",
  "discord-gateway",

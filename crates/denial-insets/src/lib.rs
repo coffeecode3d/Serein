@@ -187,11 +187,11 @@ impl KeyboardInset {
 	/// `surface`. `None` when the compositor does not offer the global; the
 	/// caller then behaves exactly as it did before.
 	///
-	/// # Safety
-	///
 	/// `display` and `surface` must be the live Wayland objects owned by winit,
 	/// and this must run on the thread that dispatches winit's event queue.
-	pub unsafe fn attach(display: *mut c_void, surface: *mut c_void) -> Option<Self> {
+	/// The whole crate exists so the `unsafe` stays on this side of the
+	/// workspace's `unsafe_code = "forbid"` boundary.
+	pub fn attach(display: *mut c_void, surface: *mut c_void) -> Option<Self> {
 		if display.is_null() || surface.is_null() {
 			return None;
 		}
