@@ -392,14 +392,42 @@ impl MessagingUi {
 				// scroll area above click-sensing rows, and the rail is the same
 				// shape. Serein's scroll session and a hand-rolled delta both fought
 				// egui here, which is what made the rail intermittent and reversed.
-				let rail_scroll = egui::ScrollArea::vertical()
+				// egui only starts a background drag where no widget claimed the
+				// press, and the rail is mostly tiles, so a finger had to find the
+				// gaps between servers. One path instead: egui's drag is off on
+				// touch and the rail is moved by the pointer, anywhere on it.
+				let mut rail_scroll = egui::ScrollArea::vertical()
 					.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+				if crate::mobile::touch_layout() {
+					rail_scroll = rail_scroll.scroll_source(egui::scroll_area::ScrollSource {
+						drag: egui::scroll_area::DragScroll::Never,
+						..egui::scroll_area::ScrollSource::default()
+					});
+				}
 				let rail_scroll = if crate::mobile::touch_layout() {
 					rail_scroll
 				} else {
 					self.scroll.attach(ui, "guild-list", rail_scroll)
 				};
 				rail_scroll.show(ui, |ui| {
+					if crate::mobile::touch_layout() {
+						// Follow the finger anywhere on the rail, tiles included.
+						let clip = ui.clip_rect();
+						let dy = ui.input(|input| {
+							let moving = input.pointer.primary_down()
+								&& input.pointer.press_origin().is_some_and(|origin| {
+									clip.contains(origin)
+										&& input
+											.pointer
+											.interact_pos()
+											.is_some_and(|now| now.distance(origin) > 5.0)
+								});
+							moving.then(|| input.pointer.delta().y)
+						});
+						if let Some(dy) = dy {
+							ui.scroll_with_delta(egui::vec2(0.0, -dy));
+						}
+					}
 					ui.spacing_mut().item_spacing.y = 8.0;
 					// Your own call keeps its conversation on the rail, like Discord's.
 					let call = direct_call(state);
