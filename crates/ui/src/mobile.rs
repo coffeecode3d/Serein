@@ -81,10 +81,14 @@ impl FormFactor {
 const PHONE_PORTRAIT_POINTS: f32 = 411.0;
 /// Width a landscape phone should lay out at, in points.
 const PHONE_LANDSCAPE_POINTS: f32 = 900.0;
-/// Fraction of the width from the left edge where a drag counts as "open the
-/// drawer". Denial keeps a narrow band for its own edge gestures, so the app's
-/// own pull has to start just inside it.
-const OPEN_BAND: f32 = 0.3;
+/// Fraction of the width a rightward drag may start in and still open the
+/// drawer. The compositor owns the outermost strip for its own back gesture, so
+/// the app's pull starts just inside it and runs to the middle of the screen,
+/// which is where a thumb naturally swipes from.
+const OPEN_BAND: f32 = 0.6;
+
+/// Height of the composer strip above the keyboard, in points at zoom 1.
+const COMPOSER_BAND: f32 = 120.0;
 /// Smallest touch target that feels right with a thumb.
 pub const TOUCH_TARGET: f32 = 44.0;
 
@@ -359,9 +363,17 @@ impl Mobile {
 		let Some(focused) = ctx.memory(|memory| memory.focused()) else {
 			return;
 		};
+		// The focused widget is the text area, but the composer's buttons and
+		// padding sit around it: tapping those must not drop the keyboard, or it
+		// reopens and closes as the thumb wanders across the row.
+		let bottom_strip = egui::Rect::from_min_max(
+			egui::pos2(0.0, ctx.content_rect().bottom() - COMPOSER_BAND),
+			ctx.content_rect().right_bottom(),
+		);
 		let inside = ctx
 			.read_response(focused)
-			.is_some_and(|response| response.rect.contains(pos));
+			.is_some_and(|response| response.rect.expand(20.0).contains(pos))
+			|| bottom_strip.contains(pos);
 		self.tapped_into_text = inside;
 		if !inside {
 			ctx.memory_mut(|memory| memory.stop_text_input());
