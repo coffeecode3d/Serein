@@ -4736,11 +4736,17 @@ impl TimelineView {
 					if hovered {
 						self.name_hover = Some(id);
 					}
-					let pointer_menu = (ui.rect_contains_pointer(rect) || toolbar_hover)
-						&& !other_toolbar_hover
-						&& !reaction_menu && !egui::Popup::is_any_open(ui.ctx())
-						&& (ui.input(|i| i.pointer.secondary_clicked())
-							|| crate::select::open_menu(ui.ctx()));
+					// A long press on a phone is the whole gesture: egui reports it
+					// as `long_touched` on the widget the finger is on, so the menu
+					// no longer depends on a secondary click the finger never makes.
+					let touch_menu = crate::mobile::touch_layout() && row.response.long_touched();
+					let pointer_menu = (touch_menu
+						|| ((ui.rect_contains_pointer(rect) || toolbar_hover)
+							&& !other_toolbar_hover
+							&& !reaction_menu && !egui::Popup::is_any_open(ui.ctx())
+							&& (ui.input(|i| i.pointer.secondary_clicked())
+								|| crate::select::open_menu(ui.ctx()))))
+						&& !reaction_menu && !egui::Popup::is_any_open(ui.ctx());
 					// Focus on a control inside the row (a link, or this row's own toolbar) counts
 					// as the row's focus; a toolbar overlapping the row above stays with its row.
 					let focus_within = if retained_toolbar.is_some() {
