@@ -389,6 +389,7 @@ impl MessagingUi {
 				// the rail only scrolled about one attempt in ten. A finger gets the
 				// plain scroll area, which is what makes the channel list behave.
 				let rail_scroll = egui::ScrollArea::vertical()
+					.scroll_source(crate::scroll::source())
 					.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
 				let rail_scroll = if crate::mobile::touch_layout() {
 					rail_scroll

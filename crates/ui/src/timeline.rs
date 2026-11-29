@@ -4739,7 +4739,24 @@ impl TimelineView {
 					// A long press on a phone is the whole gesture: egui reports it
 					// as `long_touched` on the widget the finger is on, so the menu
 					// no longer depends on a secondary click the finger never makes.
-					let touch_menu = crate::mobile::touch_layout() && row.response.long_touched();
+					// Held still on this row for a moment: that is a long press, and
+					// on a phone it means the message actions. This does not depend
+					// on which widget inside the row sensed the press, which is what
+					// `long_touched` does and why it never fired.
+					let touch_menu = crate::mobile::touch_layout()
+						&& ui.input(|input| {
+							let held = input.pointer.any_down()
+								&& !input.pointer.is_decidedly_dragging()
+								&& input
+									.pointer
+									.press_origin()
+									.is_some_and(|pos| rect.contains(pos));
+							let long = input
+								.pointer
+								.press_start_time()
+								.is_some_and(|start| input.time - start > 0.45);
+							held && long
+						});
 					let pointer_menu = (touch_menu
 						|| ((ui.rect_contains_pointer(rect) || toolbar_hover)
 							&& !other_toolbar_hover
