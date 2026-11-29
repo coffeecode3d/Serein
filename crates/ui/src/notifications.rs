@@ -397,6 +397,26 @@ impl MessagingUi {
 					self.scroll.attach(ui, "guild-list", rail_scroll)
 				};
 				rail_scroll.show(ui, |ui| {
+					// egui will not start a background drag under a widget that senses a
+					// click, and every rail tile does, so the rail is moved by the drag
+					// itself instead of asking who owns it.
+					if crate::mobile::touch_layout() {
+						let clip = ui.clip_rect();
+						let dy = ui.input(|input| {
+							let moving = input.pointer.primary_down()
+								&& input.pointer.press_origin().is_some_and(|origin| {
+									clip.contains(origin)
+										&& input
+											.pointer
+											.interact_pos()
+											.is_some_and(|now| now.distance(origin) > 6.0)
+								});
+							moving.then(|| input.pointer.delta().y)
+						});
+						if let Some(dy) = dy {
+							ui.scroll_with_delta(egui::vec2(0.0, -dy));
+						}
+					}
 					ui.spacing_mut().item_spacing.y = 8.0;
 					// Your own call keeps its conversation on the rail, like Discord's.
 					let call = direct_call(state);

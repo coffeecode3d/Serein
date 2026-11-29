@@ -656,8 +656,8 @@ impl<'a> Popup<'a> {
             if touch_layout {
                 // Menus inherit the button height; a 44-point row is a button,
                 // not a menu item, and makes a long menu a whole screen tall.
-                ui.spacing_mut().interact_size.y = 38.0;
-                ui.spacing_mut().button_padding = crate::vec2(10.0, 7.0);
+                ui.spacing_mut().interact_size.y = 34.0;
+                ui.spacing_mut().button_padding = crate::vec2(8.0, 5.0);
             }
             let inner = frame.show(ui, |ui| {
                 if touch_layout {
