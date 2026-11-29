@@ -522,7 +522,11 @@ impl MessagingUi {
 								Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
 							let (rect, response) = ui.allocate_exact_size(
 								egui::Vec2::splat(RAIL_TILE),
-								Sense::click_and_drag(),
+								if crate::mobile::touch_layout() {
+									Sense::click()
+								} else {
+									Sense::click_and_drag()
+								},
 							);
 							let open = self.folder_ui.expanded.contains(&id);
 							let shown = openness.1;
@@ -731,7 +735,13 @@ impl MessagingUi {
 							}
 						});
 					});
-					if enabled && response.drag_started_by(egui::PointerButton::Primary) {
+					// A finger dragging the rail is scrolling it, not reordering:
+					// reordering on a phone is a long press, which arrives as a
+					// secondary click.
+					if enabled
+						&& !crate::mobile::touch_layout()
+						&& response.drag_started_by(egui::PointerButton::Primary)
+					{
 						response.dnd_set_drag_payload(item);
 					}
 				},

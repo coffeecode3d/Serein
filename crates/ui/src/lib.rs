@@ -5691,7 +5691,6 @@ impl MessagingUi {
 		// A theme switch reinstalls the style, so the touch metrics self-heal here.
 		self.mobile.ensure_metrics(ui.ctx());
 		let mobile = self.mobile.update(ui.ctx());
-		self.mobile.drop_text_input_outside_focus(ui.ctx());
 		// A dialog, menu or profile card is "on top"; a focused text field is not.
 		let modal_open = egui::Popup::is_any_open(ui.ctx())
 			|| self.settings.open

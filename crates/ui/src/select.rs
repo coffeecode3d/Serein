@@ -717,11 +717,10 @@ pub(crate) fn band_sense() -> Sense {
 	// wherever the text happens to be. Selection on touch belongs to a long
 	// press, which arrives as a secondary click.
 	if crate::mobile::touch_layout() {
-		// Nothing: egui gives the press to the topmost widget that senses it, so
-		// a click-sensing band owns the drag and the timeline's scroll area never
-		// sees it. That is why a finger starting on text refused to scroll while
-		// one starting on empty space or an image scrolled fine.
-		Sense::hover()
+		// A click, not a drag: a drag-sensing band owned the finger and stopped
+		// the timeline scrolling, but a hover band could not be long-pressed, so
+		// a message's actions only opened on its avatar or images.
+		Sense::click()
 	} else {
 		Sense::CLICK | Sense::DRAG
 	}

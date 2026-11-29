@@ -291,6 +291,11 @@ impl Mobile {
 		ctx.content_rect().height() * ratio
 	}
 
+	/// Follow the focused text field, which is the only thing that means "typing".
+	pub fn note_text_focus(&mut self, text_focused: bool) {
+		self.tapped_into_text = text_focused;
+	}
+
 	/// Ask for, or release, the shell's keyboard on a focus change.
 	///
 	/// egui only nudges the compositor when its own idea of the text input
@@ -374,39 +379,6 @@ impl Mobile {
 		// zoom multiplies pixels per point.
 		let zoom = ctx.zoom_factor().max(0.1);
 		(self.safe_top_px / zoom, self.safe_bottom_px / zoom)
-	}
-
-	/// A finger landing outside the field being edited closes the shell
-	/// keyboard. Without this the compositor re-shows its keyboard on every
-	/// later tap, because the text input was never released.
-	pub fn drop_text_input_outside_focus(&mut self, ctx: &Context) {
-		if !self.form.is_mobile() {
-			return;
-		}
-		if !ctx.input(|input| input.pointer.any_pressed()) {
-			return;
-		}
-		let Some(pos) = ctx.input(|input| input.pointer.press_origin()) else {
-			return;
-		};
-		let Some(focused) = ctx.memory(|memory| memory.focused()) else {
-			return;
-		};
-		// The focused widget is the text area, but the composer's buttons and
-		// padding sit around it: tapping those must not drop the keyboard, or it
-		// reopens and closes as the thumb wanders across the row.
-		let bottom_strip = egui::Rect::from_min_max(
-			egui::pos2(0.0, ctx.content_rect().bottom() - COMPOSER_BAND),
-			ctx.content_rect().right_bottom(),
-		);
-		let inside = ctx
-			.read_response(focused)
-			.is_some_and(|response| response.rect.expand(20.0).contains(pos))
-			|| bottom_strip.contains(pos);
-		self.tapped_into_text = inside;
-		if !inside {
-			ctx.memory_mut(|memory| memory.stop_text_input());
-		}
 	}
 
 	/// Drawer swipes that stay clear of the compositor's edge bands.
