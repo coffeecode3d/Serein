@@ -388,11 +388,11 @@ impl MessagingUi {
 				// wheel and momentum handling, and on touch it swallows the drag so
 				// the rail only scrolled about one attempt in ten. A finger gets the
 				// plain scroll area, which is what makes the channel list behave.
-				// One scroll path only: the drag below moves the rail, so egui must
-				// not also apply its own drag scroll or the two fight and the rail
-				// stutters and reverses.
+				// Nothing custom: the channel list scrolls because it is a plain
+				// scroll area above click-sensing rows, and the rail is the same
+				// shape. Serein's scroll session and a hand-rolled delta both fought
+				// egui here, which is what made the rail intermittent and reversed.
 				let rail_scroll = egui::ScrollArea::vertical()
-					.animated(false)
 					.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
 				let rail_scroll = if crate::mobile::touch_layout() {
 					rail_scroll
@@ -400,30 +400,6 @@ impl MessagingUi {
 					self.scroll.attach(ui, "guild-list", rail_scroll)
 				};
 				rail_scroll.show(ui, |ui| {
-					// egui will not start a background drag under a widget that senses a
-					// click, and every rail tile does, so the rail is moved by the drag
-					// itself instead of asking who owns it.
-					if crate::mobile::touch_layout() {
-						let clip = ui.clip_rect();
-						let dy = ui.input(|input| {
-							let moving = input.pointer.primary_down()
-								&& input.pointer.press_origin().is_some_and(|origin| {
-									clip.contains(origin)
-										&& input
-											.pointer
-											.interact_pos()
-											.is_some_and(|now| now.distance(origin) > 6.0)
-								});
-							moving.then(|| input.pointer.delta().y)
-						});
-						// Follow the finger exactly: content moves with the drag, the
-						// same way the chat does, with no animation to lag behind it.
-						if let Some(dy) = dy
-							&& ui.ctx().dragged_id().is_none()
-						{
-							ui.scroll_with_delta(egui::vec2(0.0, -dy));
-						}
-					}
 					ui.spacing_mut().item_spacing.y = 8.0;
 					// Your own call keeps its conversation on the rail, like Discord's.
 					let call = direct_call(state);
