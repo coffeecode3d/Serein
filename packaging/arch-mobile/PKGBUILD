@@ -32,8 +32,12 @@ makedepends=(
 provides=('serein')
 conflicts=('serein')
 options=('!lto')
-source=("serein-mobile::git+https://github.com/coffeecode3d/Serein.git#branch=mobile")
-sha256sums=('SKIP')
+source=(
+  "serein-mobile::git+https://github.com/coffeecode3d/Serein.git#branch=mobile"
+  "serein-mobile.sh"
+  "serein.desktop"
+)
+sha256sums=('SKIP' 'SKIP' 'SKIP')
 
 pkgver() {
   cd serein-mobile
