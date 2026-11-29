@@ -195,7 +195,10 @@ impl Mobile {
 			options.touch_layout = form.is_mobile();
 			if form.is_mobile() {
 				// A slower desktop long-press is hard to hit with a thumb.
-				options.input_options.max_click_duration = 0.45;
+				// Long enough that a deliberate tap never counts as a long touch;
+				// at 450 ms a normal finger press became a secondary click, which
+				// blurred the composer and dropped the keyboard.
+				options.input_options.max_click_duration = 0.85;
 				options.input_options.max_click_dist = 12.0;
 			}
 		});

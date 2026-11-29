@@ -3197,7 +3197,11 @@ impl TimelineView {
 		let mut selected_reply = None;
 		// ScrollArea consumes wheel input while applying it; retain the viewing gesture.
 		let scroll_delta = wheel.y + autoscroll_delta;
-		let allow_hover = !session.holding()
+		// A finger resting on a message is not a hover: the toolstrip would flash
+		// on every touch and, being above the row, could not be reached by the
+		// hand that summoned it. On touch the actions come from a long press.
+		let allow_hover = !crate::mobile::touch_layout()
+			&& !session.holding()
 			&& !ui.input(|input| input.is_scrolling())
 			&& ui.ctx().dragged_id().is_none();
 		let output = scroll.show_viewport(ui, |ui, viewport| {
