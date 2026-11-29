@@ -1,9 +1,8 @@
 # Maintainer: you <you@example.com>
 # Mobile (aarch64) build of Serein for Denial / Omarchy Mobile.
 #
-# Build from a checkout of this fork instead of upstream: the mobile form
-# factor lives on this branch. Point `source` at your own remote before
-# publishing the package.
+# Builds the `mobile` branch of coffeecode3d/Serein, which carries the phone
+# layout, the touch fixes and Denial's keyboard-inset binding.
 
 pkgname=serein-mobile-git
 pkgver=0.1.0
@@ -33,7 +32,7 @@ makedepends=(
 provides=('serein')
 conflicts=('serein')
 options=('!lto')
-source=("serein-mobile::git+https://github.com/ViceVerse-cz/Serein.git#branch=main")
+source=("serein-mobile::git+https://github.com/coffeecode3d/Serein.git#branch=mobile")
 sha256sums=('SKIP')
 
 pkgver() {
