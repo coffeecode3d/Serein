@@ -78,6 +78,28 @@ to the phone rather than the desk.
   supports long press (delivered as a secondary click).
 - Denial's edge gestures own the outermost strip: an app pull must start inside it.
 
+## Fixed and confirmed on the device
+
+Keyboard raises on tap and drops when dismissed (tap outside the composer strip
+releases the field; a tap inside a focused field re-requests the panel, which is
+what denial-text-input-panel-v1 documents). Composer lifts by focus, so it rises
+as a conversation opens. Chat, channel list and server rail all scroll by finger;
+the rail is moved by the drag itself because egui will not start a background
+drag under a click-sensing tile, and has no animation so it cannot lag. Long press
+on any part of a message opens its actions (distance-from-origin hold, 350 ms).
+Drawer pulls from the left 60%, slides over 260 ms. Rail name cards and the
+message toolstrip never appear on touch. Menus: 34 pt rows, capped to the screen
+with their own scrolling.
+
+## Known Denial-side gaps
+
+- `keyboard_inset_height()` returns 0 unless `mobile_shell && surface_on_phone()`,
+  and the height is only assigned from `PanelMotion`. A client therefore cannot
+  rely on the reported height; the composer reserves 36% of the window instead
+  (`SEREIN_KEYBOARD_FALLBACK`).
+- The status bar is painted over a fullscreen surface; 48 logical pixels are
+  reserved by default (`SEREIN_SAFE_TOP`).
+
 ## Open
 
 1. Keyboard does not push the composer at chat open; the fallback triggers only on a
