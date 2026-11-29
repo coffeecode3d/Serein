@@ -5691,6 +5691,28 @@ impl MessagingUi {
 		// A theme switch reinstalls the style, so the touch metrics self-heal here.
 		self.mobile.ensure_metrics(ui.ctx());
 		let mobile = self.mobile.update(ui.ctx());
+		// Any focused widget on a phone means the shell keyboard is up: Serein
+		// focuses the composer when a conversation opens and Denial raises the
+		// keys with it. Keying the lift off a tap missed that entirely.
+		let text_focused = ui.ctx().memory(|memory| memory.focused());
+		self.mobile.note_text_focus(text_focused.is_some());
+		if mobile && ui.ctx().input(|input| input.pointer.any_pressed()) {
+			// Denial hides its keyboard whenever it likes, and a tap on a field
+			// that is already focused changes nothing in egui, so nothing asks for
+			// it back. denial-text-input-panel-v1 exists for exactly this case:
+			// re-request the input on the tap, once, not every frame.
+			let inside = text_focused
+				.and_then(|id| ui.ctx().read_response(id))
+				.map(|response| response.rect.expand(28.0))
+				.zip(ui.ctx().input(|input| input.pointer.press_origin()))
+				.is_some_and(|(rect, pos)| rect.contains(pos));
+			if inside {
+				ui.ctx()
+					.send_viewport_cmd(egui::ViewportCommand::IMEAllowed(false));
+				ui.ctx()
+					.send_viewport_cmd(egui::ViewportCommand::IMEAllowed(true));
+			}
+		}
 		// A dialog, menu or profile card is "on top"; a focused text field is not.
 		let modal_open = egui::Popup::is_any_open(ui.ctx())
 			|| self.settings.open
