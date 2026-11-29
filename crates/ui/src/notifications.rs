@@ -425,7 +425,7 @@ impl MessagingUi {
 							moving.then(|| input.pointer.delta().y)
 						});
 						if let Some(dy) = dy {
-							ui.scroll_with_delta(egui::vec2(0.0, -dy));
+							ui.scroll_with_delta(egui::vec2(0.0, dy));
 						}
 					}
 					ui.spacing_mut().item_spacing.y = 8.0;

@@ -83,9 +83,11 @@ to the phone rather than the desk.
 Keyboard raises on tap and drops when dismissed (tap outside the composer strip
 releases the field; a tap inside a focused field re-requests the panel, which is
 what denial-text-input-panel-v1 documents). Composer lifts by focus, so it rises
-as a conversation opens. Chat, channel list and server rail all scroll by finger;
-the rail is moved by the drag itself because egui will not start a background
-drag under a click-sensing tile, and has no animation so it cannot lag. Long press
+as a conversation opens. Chat, channel list and server rail all scroll by finger. The rail is the only
+widget that bypasses egui's scroll handling: it is mostly click-sensing tiles, and
+egui only starts a background drag where nothing claimed the press, so a finger
+had to land in a gap between servers. On touch the rail's drag source is off and
+the pointer moves it directly, anywhere on the panel. Long press
 on any part of a message opens its actions (distance-from-origin hold, 350 ms).
 Drawer pulls from the left 60%, slides over 260 ms. Rail name cards and the
 message toolstrip never appear on touch. Menus: 34 pt rows, capped to the screen
