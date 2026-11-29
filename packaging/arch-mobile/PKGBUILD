@@ -42,8 +42,13 @@ pkgver() {
 
 build() {
   cd serein-mobile
-  # A Tensor G2 with 12 GiB will not enjoy 12 parallel BoringSSL C++ jobs.
+  # The upstream release profile is fat LTO with one codegen unit, which needs
+  # ~8.5 GB for a single rustc and will thrash a phone. Thin LTO with 16 units
+  # costs a little speed and runs in about 3 GB.
   export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
+  export CARGO_PROFILE_RELEASE_LTO=thin
+  export CARGO_PROFILE_RELEASE_DEBUG=0
+  export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
   export CARGO_NET_GIT_FETCH_WITH_CLI=true
   cargo build --release --locked -p serein
 }
