@@ -415,7 +415,9 @@ fn category_header(
 		.push_id(id, |ui| {
 			ui.allocate_exact_size(
 				egui::vec2(ui.available_width(), row_height),
-				if draggable {
+				// A finger dragging up the rail is scrolling it. Reordering is a
+				// long press on a phone, which arrives as a secondary click.
+				if draggable && !crate::mobile::touch_layout() {
 					egui::Sense::click_and_drag()
 				} else {
 					egui::Sense::click()

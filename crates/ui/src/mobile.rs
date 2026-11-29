@@ -108,6 +108,8 @@ pub struct Mobile {
 	/// The focused text field was entered by tapping it, so the shell keyboard
 	/// is up even if the compositor never reports its height.
 	tapped_into_text: bool,
+	/// Last value pushed to the compositor for the on-screen keyboard.
+	ime_requested: bool,
 	/// Status bar and gesture-band insets, in physical pixels as the shell
 	/// reports them. Zero on a desktop, where the window manager insets the
 	/// client for us.
@@ -150,6 +152,7 @@ impl Default for Mobile {
 			safe_top_px: inset_from_env("SEREIN_SAFE_TOP", 48.0),
 			safe_bottom_px: inset_from_env("SEREIN_SAFE_BOTTOM", 0.0),
 			tapped_into_text: false,
+			ime_requested: false,
 			debug_nav: std::env::var("SEREIN_DEBUG_NAV").is_ok_and(|value| value != "0"),
 			last_selection: None,
 			sidebar_collapsed: false,
@@ -191,7 +194,14 @@ impl Mobile {
 		// guards, the popup cap. It was never stored, so every one of those
 		// fixes was dead code and a finger still selected text.
 		TOUCH_LAYOUT.store(form.is_mobile(), Ordering::Relaxed);
-		ctx.options_mut(|options| options.touch_layout = form.is_mobile());
+		ctx.options_mut(|options| {
+			options.touch_layout = form.is_mobile();
+			if form.is_mobile() {
+				// A slower desktop long-press is hard to hit with a thumb.
+				options.input_options.max_click_duration = 0.45;
+				options.input_options.max_click_dist = 12.0;
+			}
+		});
 		form.is_mobile()
 	}
 
@@ -244,6 +254,9 @@ impl Mobile {
 			style.spacing.scroll.bar_inner_margin = 6.0;
 			// A still finger is a long-press, not a hover: hold tooltips back.
 			style.interaction.tooltip_delay = 0.9;
+			// Long-press opens message actions, so it has to be easy to hit: a
+			// shorter hold than a desktop "press and hold for a menu".
+			style.interaction.show_tooltips_only_when_still = true;
 			style.interaction.show_tooltips_only_when_still = true;
 			// Dragging across a label would otherwise start a text selection and
 			// swallow the swipe, so scrolling stopped working on touch.
@@ -276,6 +289,22 @@ impl Mobile {
 			.filter(|value| (0.1..=0.8).contains(value))
 			.unwrap_or(0.36);
 		ctx.content_rect().height() * ratio
+	}
+
+	/// Ask for, or release, the shell's keyboard on a focus change.
+	///
+	/// egui only nudges the compositor when its own idea of the text input
+	/// changes, which on Wayland occasionally means the keyboard never appears
+	/// although the field has focus. Saying it explicitly is one call per change.
+	pub fn sync_ime(&mut self, ctx: &Context, wanted: bool) {
+		if !self.form.is_mobile() && !wanted {
+			return;
+		}
+		if self.ime_requested == wanted {
+			return;
+		}
+		self.ime_requested = wanted;
+		ctx.send_viewport_cmd(egui::ViewportCommand::IMEAllowed(wanted));
 	}
 
 	pub fn nav_open(&self) -> bool {
