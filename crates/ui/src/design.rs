@@ -35,6 +35,12 @@ pub fn rail_name(response: &egui::Response, name: impl AsRef<str>) {
 	if dragging || response.context_menu_opened() {
 		return;
 	}
+	// A finger scrolling the rail is not asking what a server is called. The
+	// earlier names appear before the drag flag trips, cover the tile and eat the
+	// touch, so on a phone nothing opens while the pointer is down.
+	if crate::mobile::touch_layout() && response.ctx.input(|input| input.pointer.any_down()) {
+		return;
+	}
 	if !response.contains_pointer() && !response.hovered() && !response.has_focus() {
 		return;
 	}

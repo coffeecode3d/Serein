@@ -314,6 +314,8 @@ impl MessagingUi {
 			.align(egui::RectAlign::RIGHT)
 			.open(
 				!dragging
+					&& !(crate::mobile::touch_layout()
+						&& response.ctx.input(|input| input.pointer.any_down()))
 					&& !response.context_menu_opened()
 					&& (response.contains_pointer() || response.hovered() || response.has_focus()),
 			)
