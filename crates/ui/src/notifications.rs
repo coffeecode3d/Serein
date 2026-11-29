@@ -388,8 +388,11 @@ impl MessagingUi {
 				// wheel and momentum handling, and on touch it swallows the drag so
 				// the rail only scrolled about one attempt in ten. A finger gets the
 				// plain scroll area, which is what makes the channel list behave.
+				// One scroll path only: the drag below moves the rail, so egui must
+				// not also apply its own drag scroll or the two fight and the rail
+				// stutters and reverses.
 				let rail_scroll = egui::ScrollArea::vertical()
-					.scroll_source(crate::scroll::source())
+					.animated(false)
 					.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
 				let rail_scroll = if crate::mobile::touch_layout() {
 					rail_scroll
@@ -413,7 +416,11 @@ impl MessagingUi {
 								});
 							moving.then(|| input.pointer.delta().y)
 						});
-						if let Some(dy) = dy {
+						// Follow the finger exactly: content moves with the drag, the
+						// same way the chat does, with no animation to lag behind it.
+						if let Some(dy) = dy
+							&& ui.ctx().dragged_id().is_none()
+						{
 							ui.scroll_with_delta(egui::vec2(0.0, -dy));
 						}
 					}
