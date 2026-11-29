@@ -5701,16 +5701,25 @@ impl MessagingUi {
 			// that is already focused changes nothing in egui, so nothing asks for
 			// it back. denial-text-input-panel-v1 exists for exactly this case:
 			// re-request the input on the tap, once, not every frame.
+			let press = ui.ctx().input(|input| input.pointer.press_origin());
 			let inside = text_focused
 				.and_then(|id| ui.ctx().read_response(id))
 				.map(|response| response.rect.expand(28.0))
-				.zip(ui.ctx().input(|input| input.pointer.press_origin()))
+				.zip(press)
 				.is_some_and(|(rect, pos)| rect.contains(pos));
+			let in_composer_strip =
+				press.is_some_and(|pos| pos.y > ui.ctx().content_rect().bottom() - 150.0);
 			if inside {
 				ui.ctx()
 					.send_viewport_cmd(egui::ViewportCommand::IMEAllowed(false));
 				ui.ctx()
 					.send_viewport_cmd(egui::ViewportCommand::IMEAllowed(true));
+			} else if !in_composer_strip {
+				// A tap anywhere else on a phone dismisses the keyboard, and the
+				// composer has to come back down with it. Only a press clearly
+				// outside the composer strip does this, so crossing the attach or
+				// emoji buttons cannot drop the field mid-sentence.
+				ui.ctx().memory_mut(|memory| memory.stop_text_input());
 			}
 		}
 		// A dialog, menu or profile card is "on top"; a focused text field is not.

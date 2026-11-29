@@ -384,101 +384,102 @@ impl MessagingUi {
 					}
 					self.search.open = false;
 				}
-				self.scroll
-					.attach(
-						ui,
-						"guild-list",
-						egui::ScrollArea::vertical().scroll_bar_visibility(
-							egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
-						),
-					)
-					.show(ui, |ui| {
-						ui.spacing_mut().item_spacing.y = 8.0;
-						// Your own call keeps its conversation on the rail, like Discord's.
-						let call = direct_call(state);
-						// Copy one ID at a time so row actions can borrow the UI without cloning the cache.
-						for index in 0..self.rail_cache.direct.len() {
-							let Some(channel) = state.channel(self.rail_cache.direct[index]) else {
-								continue;
-							};
-							let in_call = Some(channel.id) == call;
-							let response = if channel.kind == 3 {
-								self.avatars
-									.show_group_rail(ui, channel, RAIL_AVATAR, state.demo)
-							} else if let Some(user) = channel.recipients.first() {
-								self.avatars.show_rail(ui, user, RAIL_AVATAR, state.demo)
-							} else {
-								let (rect, response) = ui.allocate_exact_size(
-									egui::Vec2::splat(RAIL_AVATAR),
-									egui::Sense::click(),
-								);
-								design::paint_avatar(ui, &channel.name, RAIL_AVATAR, rect);
-								response
-							};
-							if channel.kind == 1
-								&& let Some(user) = channel.recipients.first()
-							{
-								crate::user_menu::show(
-									&response,
-									state,
-									user,
-									crate::user_menu::Place::Conversation(channel.id),
-									&mut self.profile,
-									&mut self.user_action,
-								);
-							}
-							let (unread, count) = row_activity(state, channel, true);
-							// Keyed by channel: auto ids shift as unread conversations come and go.
-							let id = ui.scope_id().with(("rail-direct", channel.id));
-							indicator(ui, id, &response, unread, count);
-							if in_call {
-								call_badge(ui, response.rect);
-							}
-							response.widget_info(|| {
-								egui::WidgetInfo::labeled(
-									egui::Role::Button,
-									true,
-									format!(
-										"{} {}{}, {} {}",
-										crate::i18n::translate(
-											"notifications-notification-rail-open"
-										),
-										channel.name,
-										if in_call {
-											crate::i18n::translate(
-												"notifications-notification-rail-in-a-call",
-											)
-										} else if unread {
-											crate::i18n::translate(
-												"notifications-notification-rail-unread",
-											)
-										} else {
-											String::new()
-										},
-										count,
-										crate::i18n::translate(
-											"notifications-notification-rail-notifications"
-										)
-									),
-								)
-							});
-							design::rail_name(&response, &channel.name);
-							self.preload.conversation(&response, || Some(channel.id));
-							if response.clicked() {
-								self.guild = None;
-								selected = Some(channel.id);
-							}
+				// Serein's own scroll session tracks the pointer frame by frame for
+				// wheel and momentum handling, and on touch it swallows the drag so
+				// the rail only scrolled about one attempt in ten. A finger gets the
+				// plain scroll area, which is what makes the channel list behave.
+				let rail_scroll = egui::ScrollArea::vertical()
+					.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+				let rail_scroll = if crate::mobile::touch_layout() {
+					rail_scroll
+				} else {
+					self.scroll.attach(ui, "guild-list", rail_scroll)
+				};
+				rail_scroll.show(ui, |ui| {
+					ui.spacing_mut().item_spacing.y = 8.0;
+					// Your own call keeps its conversation on the rail, like Discord's.
+					let call = direct_call(state);
+					// Copy one ID at a time so row actions can borrow the UI without cloning the cache.
+					for index in 0..self.rail_cache.direct.len() {
+						let Some(channel) = state.channel(self.rail_cache.direct[index]) else {
+							continue;
+						};
+						let in_call = Some(channel.id) == call;
+						let response = if channel.kind == 3 {
+							self.avatars
+								.show_group_rail(ui, channel, RAIL_AVATAR, state.demo)
+						} else if let Some(user) = channel.recipients.first() {
+							self.avatars.show_rail(ui, user, RAIL_AVATAR, state.demo)
+						} else {
+							let (rect, response) = ui.allocate_exact_size(
+								egui::Vec2::splat(RAIL_AVATAR),
+								egui::Sense::click(),
+							);
+							design::paint_avatar(ui, &channel.name, RAIL_AVATAR, rect);
+							response
+						};
+						if channel.kind == 1
+							&& let Some(user) = channel.recipients.first()
+						{
+							crate::user_menu::show(
+								&response,
+								state,
+								user,
+								crate::user_menu::Place::Conversation(channel.id),
+								&mut self.profile,
+								&mut self.user_action,
+							);
 						}
-						let (line, _) = ui
-							.allocate_exact_size(egui::vec2(RAIL_TILE, 2.0), egui::Sense::hover());
-						ui.painter().rect_filled(
-							egui::Rect::from_center_size(line.center(), egui::vec2(27.0, 2.0)),
-							1,
-							colors.raised,
-						);
-						self.server_folders(ui, state, commands);
-						self.add_server_tile(ui, state, RAIL_TILE);
-					});
+						let (unread, count) = row_activity(state, channel, true);
+						// Keyed by channel: auto ids shift as unread conversations come and go.
+						let id = ui.scope_id().with(("rail-direct", channel.id));
+						indicator(ui, id, &response, unread, count);
+						if in_call {
+							call_badge(ui, response.rect);
+						}
+						response.widget_info(|| {
+							egui::WidgetInfo::labeled(
+								egui::Role::Button,
+								true,
+								format!(
+									"{} {}{}, {} {}",
+									crate::i18n::translate("notifications-notification-rail-open"),
+									channel.name,
+									if in_call {
+										crate::i18n::translate(
+											"notifications-notification-rail-in-a-call",
+										)
+									} else if unread {
+										crate::i18n::translate(
+											"notifications-notification-rail-unread",
+										)
+									} else {
+										String::new()
+									},
+									count,
+									crate::i18n::translate(
+										"notifications-notification-rail-notifications"
+									)
+								),
+							)
+						});
+						design::rail_name(&response, &channel.name);
+						self.preload.conversation(&response, || Some(channel.id));
+						if response.clicked() {
+							self.guild = None;
+							selected = Some(channel.id);
+						}
+					}
+					let (line, _) =
+						ui.allocate_exact_size(egui::vec2(RAIL_TILE, 2.0), egui::Sense::hover());
+					ui.painter().rect_filled(
+						egui::Rect::from_center_size(line.center(), egui::vec2(27.0, 2.0)),
+						1,
+						colors.raised,
+					);
+					self.server_folders(ui, state, commands);
+					self.add_server_tile(ui, state, RAIL_TILE);
+				});
 			});
 		if let Some(id) = selected
 			&& let Some(command) = state.select(id)
