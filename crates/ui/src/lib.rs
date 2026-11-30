@@ -5714,11 +5714,12 @@ impl MessagingUi {
 					.send_viewport_cmd(egui::ViewportCommand::IMEAllowed(false));
 				ui.ctx()
 					.send_viewport_cmd(egui::ViewportCommand::IMEAllowed(true));
-			} else if !in_composer_strip {
+			} else if !in_composer_strip && !egui::Popup::is_any_open(ui.ctx()) {
 				// A tap anywhere else on a phone dismisses the keyboard, and the
 				// composer has to come back down with it. Only a press clearly
 				// outside the composer strip does this, so crossing the attach or
-				// emoji buttons cannot drop the field mid-sentence.
+				// emoji buttons cannot drop the field mid-sentence, and an open
+				// picker is exempt: scrolling it is not tapping away.
 				ui.ctx().memory_mut(|memory| memory.stop_text_input());
 			}
 		}
