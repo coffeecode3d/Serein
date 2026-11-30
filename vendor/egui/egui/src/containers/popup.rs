@@ -661,6 +661,10 @@ impl<'a> Popup<'a> {
             }
             let inner = frame.show(ui, |ui| {
                 if touch_layout {
+                    // Menus size to their content; a wide row made a wide menu on
+                    // a phone. Keep it to a comfortable fraction of the screen.
+                    let max = ui.ctx().content_rect().width() * 0.72;
+                    ui.set_max_width(max);
                     let max = (ui.ctx().content_rect().height() - 32.0).max(160.0);
                     crate::ScrollArea::vertical()
                         .max_height(max)
