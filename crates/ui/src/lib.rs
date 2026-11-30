@@ -5714,7 +5714,11 @@ impl MessagingUi {
 					.send_viewport_cmd(egui::ViewportCommand::IMEAllowed(false));
 				ui.ctx()
 					.send_viewport_cmd(egui::ViewportCommand::IMEAllowed(true));
-			} else if !in_composer_strip && !egui::Popup::is_any_open(ui.ctx()) {
+			} else if !in_composer_strip
+				&& !egui::Popup::is_any_open(ui.ctx())
+				&& !self.emoji_picker.is_open()
+				&& !self.reaction_picker.is_open()
+			{
 				// A tap anywhere else on a phone dismisses the keyboard, and the
 				// composer has to come back down with it. Only a press clearly
 				// outside the composer strip does this, so crossing the attach or

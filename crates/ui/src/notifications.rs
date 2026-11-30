@@ -425,7 +425,9 @@ impl MessagingUi {
 							moving.then(|| input.pointer.delta().y)
 						});
 						if let Some(dy) = dy {
-							ui.scroll_with_delta(egui::vec2(0.0, dy));
+							// A hand-rolled drag has no gain curve, so it tracked the
+							// finger exactly and felt heavier than the lists that fling.
+							ui.scroll_with_delta(egui::vec2(0.0, dy * 1.4));
 						}
 					}
 					ui.spacing_mut().item_spacing.y = 8.0;
