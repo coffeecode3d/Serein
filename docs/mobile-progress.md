@@ -119,6 +119,8 @@ tests pass with `cargo test -p ui --lib`.
 - **Rail scrolling has one path again.** A finger drag that starts on a click-sensing tile does
   reach a plain `ScrollArea` (covered by a test in `scroll.rs`), so the hand-rolled pointer drag
   is gone: the rail uses egui's drag with its kinetic fling, plus Serein's session for the wheel.
+  Server tiles stop sensing drag on touch (folder rows already did), so a swipe over an icon
+  scrolls instead of starting a reorder; reordering stays a desktop affordance.
 - **Search on a phone is a full screen.** While search is open in portrait, the header row is a
   back arrow plus the full-width query field, and the results take the whole body instead of a
   60% column beside the chat. Landscape and tablets keep the side pane.

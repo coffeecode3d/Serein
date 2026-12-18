@@ -1994,8 +1994,14 @@ impl Avatars {
 		size: f32,
 		hover_name: bool,
 	) -> egui::Response {
-		let (rect, response) =
-			ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::click_and_drag());
+		// A finger on a rail tile is scrolling the rail: only a pointer gets the
+		// drag that reorders servers, as folder rows already do.
+		let sense = if ui.ctx().options(|options| options.touch_layout) {
+			egui::Sense::click()
+		} else {
+			egui::Sense::click_and_drag()
+		};
+		let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(size), sense);
 		let highlight = selected || response.hovered() || response.has_focus();
 		let squircle = size * 0.29;
 		// Only the rail animates; settings previews and drag previews keep the static squircle.
@@ -4265,5 +4271,65 @@ mod tests {
 		let _ = avatars.take_freed_bytes();
 		avatars.set_animation(false);
 		assert!(avatars.take_freed_bytes() > 256 * 256 * 4);
+	}
+}
+
+#[cfg(test)]
+mod rail_touch_tests {
+	/// A finger dragging from a server tile must scroll the rail, not start the
+	/// desktop reorder drag. The tile senses clicks only on a touch layout.
+	#[test]
+	fn a_rail_tile_does_not_steal_a_touch_drag() {
+		let state = test_support::demo_state();
+		let guild = state.guilds.first().expect("demo guild");
+		let drag = |touch: bool| {
+			let ctx = egui::Context::default();
+			ctx.options_mut(|options| options.touch_layout = touch);
+			let mut messaging = crate::MessagingUi::default();
+			let pos = egui::pos2(20.0, 20.0);
+			let mut dragged = false;
+			let mut frame = |events, time: f64, dragged: &mut bool| {
+				ctx.run_ui(
+					egui::RawInput {
+						screen_rect: Some(egui::Rect::from_min_size(
+							egui::Pos2::ZERO,
+							egui::vec2(300.0, 400.0),
+						)),
+						events,
+						focused: true,
+						time: Some(time),
+						..Default::default()
+					},
+					|ui| {
+						let response = messaging.avatars.show_guild_rail(ui, guild, false, true);
+						*dragged |= response.dragged();
+					},
+				)
+				.drop_without_applying_deltas();
+			};
+			// The press has to land on a tile laid out in an earlier frame.
+			frame(Vec::new(), 0.0, &mut dragged);
+			frame(
+				vec![
+					egui::Event::PointerMoved(pos),
+					egui::Event::PointerButton {
+						pos,
+						button: egui::PointerButton::Primary,
+						pressed: true,
+						modifiers: egui::Modifiers::NONE,
+					},
+				],
+				0.1,
+				&mut dragged,
+			);
+			frame(
+				vec![egui::Event::PointerMoved(pos + egui::vec2(0.0, 80.0))],
+				0.2,
+				&mut dragged,
+			);
+			dragged
+		};
+		assert!(!drag(true), "a touch drag belongs to the rail's scroller");
+		assert!(drag(false), "a mouse still reorders the rail");
 	}
 }
