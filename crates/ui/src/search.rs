@@ -249,13 +249,14 @@ impl SearchUi {
 		let allowed = state.can_search();
 		let mut submit = false;
 		let hint = scope_hint(state);
+		let touch = ui.ctx().options(|options| options.touch_layout);
 		let frame = egui::Frame::new()
 			.fill(colors.base)
 			.corner_radius(6)
 			.stroke(egui::Stroke::new(1.0, colors.border))
 			.inner_margin(egui::Margin::symmetric(8, 0))
 			.show(ui, |ui| {
-				ui.set_height(28.0);
+				ui.set_height(if touch { 44.0 } else { 28.0 });
 				ui.horizontal_centered(|ui| {
 					ui.spacing_mut().item_spacing.x = 6.0;
 					let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
@@ -317,7 +318,7 @@ impl SearchUi {
 					if icons::button(
 						ui,
 						icons::Icon::Close,
-						22.0,
+						if touch { 28.0 } else { 22.0 },
 						&crate::i18n::translate("search-header-input-close-search"),
 					)
 					.clicked()
@@ -425,379 +426,23 @@ impl SearchUi {
 						.show(ui, |ui| {
 							ui.set_width((width - 20.0).max(1.0));
 							ui.spacing_mut().item_spacing.y = 4.0;
-							if let Some((start, key, typed)) = filters::active_token(&self.query)
-								&& key == "has"
+							let (rows_submit, rows_repeat) = if ctx
+								.options(|options| options.touch_layout)
 							{
-								// Discord's "Message Contains" list; a pick searches at once.
-								let typed = typed.to_lowercase();
-								let values: Vec<&str> = filters::HAS
-									.iter()
-									.copied()
-									.filter(|value| value.starts_with(typed.as_str()))
-									.collect();
-								ui.label(
-									design::semibold(
-										ui,
-										crate::i18n::translate("search-overlays-message-contains"),
-										12.0,
-									)
-									.color(colors.muted),
-								);
-								let down = ctx.input_mut(|i| {
-									i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)
-								});
-								let up = ctx.input_mut(|i| {
-									i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)
-								});
-								if down {
-									self.suggestion_index = self.suggestion_index.saturating_add(1);
-								}
-								if up {
-									self.suggestion_index = self.suggestion_index.saturating_sub(1);
-								}
-								self.suggestion_index =
-									self.suggestion_index.min(values.len().saturating_sub(1));
-								let enter = !self.ime_frame
-									&& ctx.input_mut(|i| {
-										i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
-									});
-								let mut chosen = None;
-								for (index, value) in values.iter().enumerate() {
-									let selected = index == self.suggestion_index;
-									// The highlighted row is filled, like the user and channel lists.
-									let background = ui.painter().add(egui::Shape::Noop);
-									let row = filters::suggestion_row(
-										ui,
-										&format!("has-{value}"),
-										value,
-										"",
-									);
-									if selected && !row.hovered() {
-										ui.painter().set(
-											background,
-											egui::Shape::rect_filled(row.rect, 6, colors.raised),
-										);
-									}
-									if row.clicked() || (enter && selected) {
-										chosen = Some(*value);
-									}
-								}
-								if values.is_empty() {
-									ui.label(crate::i18n::translate(
-										"search-overlays-no-matching-content-types",
-									));
-								}
-								if let Some(value) = chosen {
-									let query = format!("{}has:{value} ", &self.query[..start]);
-									if model::valid_search_query(&query) {
-										self.query = query;
-										self.filters_open = false;
-										self.focus = true;
-										submit = state.can_search();
-									}
-								}
-							} else if let Some((start, key, typed)) =
-								filters::active_token(&self.query)
-							{
-								let typed = typed.to_lowercase();
-								let users = filters::users(state);
-								let channels = filters::channels(state);
-								// (label, id) per suggestion; users and channels share the list.
-								let matching: Vec<(String, Id)> = if key == "in" {
-									channels
-										.iter()
-										.filter(|channel| {
-											filters::label(&channel.name)
-												.to_lowercase()
-												.contains(typed.trim_start_matches('#'))
-										})
-										.take(100)
-										.map(|channel| (filters::label(&channel.name), channel.id))
-										.collect()
-								} else {
-									filters::matching_users(&users, &typed)
-										.into_iter()
-										.take(100)
-										.map(|user| (filters::user_label(user), user.id))
-										.collect()
-								};
-								ui.label(
-									design::semibold(
-										ui,
-										crate::i18n::translate_if_key(match key {
-											"from" => "search-overlays-from-user",
-											"in" => "search-overlays-in-channel",
-											_ => "search-overlays-mentions-user",
-										}),
-										12.0,
-									)
-									.color(colors.muted),
-								);
-								let down = ctx.input_mut(|i| {
-									i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)
-								});
-								let up = ctx.input_mut(|i| {
-									i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)
-								});
-								if down {
-									self.suggestion_index = self.suggestion_index.saturating_add(1);
-								}
-								if up {
-									self.suggestion_index = self.suggestion_index.saturating_sub(1);
-								}
-								self.suggestion_index =
-									self.suggestion_index.min(matching.len().saturating_sub(1));
-								let enter = !self.ime_frame
-									&& ctx.input_mut(|i| {
-										i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
-									});
-								let mut chosen = None;
+								// A finger gets the popup capped to the screen and scrolled;
+								// the desktop popup keeps overflowing the window as before.
+								let max_height = (ctx.content_rect().height() - 32.0).max(160.0);
 								egui::ScrollArea::vertical()
-									.max_height(260.0)
-									.show(ui, |ui| {
-										for (index, (label, id)) in matching.iter().enumerate() {
-											let selected = index == self.suggestion_index;
-											let row = if key == "in" {
-												let channel = channels
-													.iter()
-													.find(|channel| channel.id == *id);
-												channel.map(|channel| {
-													filters::channel_row(
-														ui, state, channel, selected,
-													)
-												})
-											} else {
-												let user = users.iter().find(|user| user.id == *id);
-												user.map(|user| {
-													filters::user_row(
-														ui, user, avatars, state.demo, selected,
-													)
-												})
-											};
-											let Some(row) = row else {
-												continue;
-											};
-											if selected && (up || down) {
-												row.scroll_to_me(None);
-											}
-											if row.clicked() || (enter && selected) {
-												chosen = Some((label.clone(), *id));
-											}
-										}
-										if matching.is_empty() {
-											ui.label(crate::i18n::translate_if_key(
-												if key == "in" {
-													"search-overlays-no-matching-channels"
-												} else {
-													"search-overlays-no-matching-users-in-this-conversation"
-												},
-											));
-										}
-									});
-								if let Some((label, id)) = chosen {
-									let label = if key == "in" {
-										label
-									} else {
-										self.labels.user_token(label, id, &users)
-									};
-									let query = format!("{}{key}:{label} ", &self.query[..start]);
-									if model::valid_search_query(&query) {
-										self.labels.remember(
-											if key == "in" { "channel" } else { "user" },
-											&label,
-											id,
-											&query,
-										);
-										self.query = query;
-										self.filters_open = false;
-										self.focus = true;
-										// Like Discord, picking someone shows their messages at once.
-										submit = state.can_search();
-									}
-								}
+									.id_salt("search-filters-list")
+									.max_height(max_height)
+									.auto_shrink([false, true])
+									.show(ui, |ui| self.filter_rows(ui, state, avatars))
+									.inner
 							} else {
-								let server = filters::guild(state).is_some();
-								let menu: Vec<_> = [
-									(
-										"search-open-filters-from-a-specific-user",
-										"search-open-filters-from-user",
-										"from",
-									),
-									(
-										"search-open-filters-in-a-specific-channel",
-										"search-open-filters-in-channel",
-										"in",
-									),
-									(
-										"search-open-filters-includes-a-specific-type-of-data",
-										"search-open-filters-has-link-embed-or-file",
-										"has",
-									),
-									(
-										"search-open-filters-mentions-a-specific-user",
-										"search-open-filters-mentions-user",
-										"mentions",
-									),
-									(
-										"search-open-filters-more-filters",
-										"search-open-filters-dates-author-type-and-more",
-										"",
-									),
-								]
-								.into_iter()
-								.filter(|(_, _, key)| *key != "in" || server)
-								.collect();
-								// Row 0 searches the typed text, then come the filters and the history.
-								let rows = 1 + menu.len() + self.history.len();
-								let down = ctx.input_mut(|i| {
-									i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)
-								});
-								let up = ctx.input_mut(|i| {
-									i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)
-								});
-								if down {
-									self.suggestion_index = self.suggestion_index.saturating_add(1);
-								}
-								if up {
-									self.suggestion_index = self.suggestion_index.saturating_sub(1);
-								}
-								self.suggestion_index = self.suggestion_index.min(rows - 1);
-								let selected = self.suggestion_index;
-								// Read after the arrow keys, so Enter acts on the row they moved to.
-								let enter = !self.ime_frame
-									&& ctx.input_mut(|i| {
-										i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
-									});
-								// Fill the highlighted row, like the user and channel lists.
-								let highlight =
-									|ui: &egui::Ui,
-									 background: egui::layers::ShapeIdx,
-									 row: &egui::Response| {
-										if !row.hovered() {
-											ui.painter().set(
-												background,
-												egui::Shape::rect_filled(
-													row.rect,
-													6,
-													colors.raised,
-												),
-											);
-										}
-									};
-								let searchable = state.can_search() && self.wire(state).is_ok();
-								let background = ui.painter().add(egui::Shape::Noop);
-								let row = ui
-									.add_enabled_ui(searchable, |ui| {
-										filters::suggestion_row(
-											ui,
-											"search",
-											&format!(
-												"{} {}",
-												crate::i18n::translate(
-													"search-overlays-search-for"
-												),
-												self.query.trim()
-											),
-											"",
-										)
-									})
-									.inner;
-								if selected == 0 && searchable {
-									highlight(ui, background, &row);
-								}
-								submit = row.clicked() || (enter && selected == 0 && searchable);
-								ui.separator();
-								ui.add_space(6.0);
-								ui.horizontal(|ui| {
-									ui.add_space(10.0);
-									ui.label(
-										design::semibold(
-											ui,
-											crate::i18n::translate("search-overlays-filters"),
-											12.0,
-										)
-										.color(colors.muted),
-									);
-								});
-								for (index, (title, detail, key)) in menu.into_iter().enumerate() {
-									let index = 1 + index;
-									let background = ui.painter().add(egui::Shape::Noop);
-									let row = filters::suggestion_row(
-										ui,
-										key,
-										&crate::i18n::translate_if_key(title),
-										&crate::i18n::translate_if_key(detail),
-									);
-									if selected == index {
-										highlight(ui, background, &row);
-									}
-									if row.clicked() || (enter && selected == index) {
-										if matches!(key, "from" | "mentions" | "in" | "has") {
-											let query = format!("{} {key}:", self.query.trim());
-											if query.len() <= 1024 && query.chars().count() <= 256 {
-												self.query = query.trim_start().to_owned();
-												self.focus = true;
-												// The value list that opens next starts at its first row.
-												self.suggestion_index = 0;
-											}
-										} else {
-											self.open_filters(state);
-										}
-									}
-								}
-								if !self.history.is_empty() {
-									ui.separator();
-									ui.add_space(4.0);
-									let mut clear = false;
-									ui.horizontal(|ui| {
-										ui.add_space(10.0);
-										ui.label(
-											design::semibold(
-												ui,
-												crate::i18n::translate("search-overlays-history"),
-												12.0,
-											)
-											.color(colors.muted),
-										);
-										ui.with_layout(
-											egui::Layout::right_to_left(egui::Align::Center),
-											|ui| {
-												clear = icons::button(
-													ui,
-													icons::Icon::Trash,
-													22.0,
-													&crate::i18n::translate(
-														"search-overlays-clear-history",
-													),
-												)
-												.clicked();
-											},
-										);
-									});
-									let first = rows - self.history.len();
-									for (index, query) in
-										self.history.clone().into_iter().enumerate()
-									{
-										let index = first + index;
-										let label =
-											filters::display(&query, state, &mut self.labels);
-										let background = ui.painter().add(egui::Shape::Noop);
-										let row =
-											filters::suggestion_row(ui, "history", &label, "");
-										if selected == index {
-											highlight(ui, background, &row);
-										}
-										if row.clicked() || (enter && selected == index) {
-											repeat = Some(query);
-										}
-									}
-									if clear {
-										self.history.clear();
-									} else if repeat.is_some() {
-										self.focus = true;
-									}
-								}
-							}
+								self.filter_rows(ui, state, avatars)
+							};
+							submit |= rows_submit;
+							repeat = rows_repeat;
 						});
 				});
 			let outside = ctx.input(|i| {
@@ -1124,6 +769,353 @@ impl SearchUi {
 		}
 	}
 	/// Results pane rendered where the member list normally lives.
+	/// The filter and suggestion list of the search popup.
+	fn filter_rows(
+		&mut self,
+		ui: &mut egui::Ui,
+		state: &mut State,
+		avatars: &mut crate::avatars::Avatars,
+	) -> (bool, Option<String>) {
+		let colors = design::palette(ui);
+		let mut submit = false;
+		let mut repeat = None;
+		if let Some((start, key, typed)) = filters::active_token(&self.query)
+			&& key == "has"
+		{
+			// Discord's "Message Contains" list; a pick searches at once.
+			let typed = typed.to_lowercase();
+			let values: Vec<&str> = filters::HAS
+				.iter()
+				.copied()
+				.filter(|value| value.starts_with(typed.as_str()))
+				.collect();
+			ui.label(
+				design::semibold(
+					ui,
+					crate::i18n::translate("search-overlays-message-contains"),
+					12.0,
+				)
+				.color(colors.muted),
+			);
+			let down = ui
+				.ctx()
+				.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown));
+			let up = ui
+				.ctx()
+				.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp));
+			if down {
+				self.suggestion_index = self.suggestion_index.saturating_add(1);
+			}
+			if up {
+				self.suggestion_index = self.suggestion_index.saturating_sub(1);
+			}
+			self.suggestion_index = self.suggestion_index.min(values.len().saturating_sub(1));
+			let enter = !self.ime_frame
+				&& ui
+					.ctx()
+					.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+			let mut chosen = None;
+			for (index, value) in values.iter().enumerate() {
+				let selected = index == self.suggestion_index;
+				// The highlighted row is filled, like the user and channel lists.
+				let background = ui.painter().add(egui::Shape::Noop);
+				let row = filters::suggestion_row(ui, &format!("has-{value}"), value, "");
+				if selected && !row.hovered() {
+					ui.painter().set(
+						background,
+						egui::Shape::rect_filled(row.rect, 6, colors.raised),
+					);
+				}
+				if row.clicked() || (enter && selected) {
+					chosen = Some(*value);
+				}
+			}
+			if values.is_empty() {
+				ui.label(crate::i18n::translate(
+					"search-overlays-no-matching-content-types",
+				));
+			}
+			if let Some(value) = chosen {
+				let query = format!("{}has:{value} ", &self.query[..start]);
+				if model::valid_search_query(&query) {
+					self.query = query;
+					self.filters_open = false;
+					self.focus = true;
+					submit = state.can_search();
+				}
+			}
+		} else if let Some((start, key, typed)) = filters::active_token(&self.query) {
+			let typed = typed.to_lowercase();
+			let users = filters::users(state);
+			let channels = filters::channels(state);
+			// (label, id) per suggestion; users and channels share the list.
+			let matching: Vec<(String, Id)> = if key == "in" {
+				channels
+					.iter()
+					.filter(|channel| {
+						filters::label(&channel.name)
+							.to_lowercase()
+							.contains(typed.trim_start_matches('#'))
+					})
+					.take(100)
+					.map(|channel| (filters::label(&channel.name), channel.id))
+					.collect()
+			} else {
+				filters::matching_users(&users, &typed)
+					.into_iter()
+					.take(100)
+					.map(|user| (filters::user_label(user), user.id))
+					.collect()
+			};
+			ui.label(
+				design::semibold(
+					ui,
+					crate::i18n::translate_if_key(match key {
+						"from" => "search-overlays-from-user",
+						"in" => "search-overlays-in-channel",
+						_ => "search-overlays-mentions-user",
+					}),
+					12.0,
+				)
+				.color(colors.muted),
+			);
+			let down = ui
+				.ctx()
+				.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown));
+			let up = ui
+				.ctx()
+				.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp));
+			if down {
+				self.suggestion_index = self.suggestion_index.saturating_add(1);
+			}
+			if up {
+				self.suggestion_index = self.suggestion_index.saturating_sub(1);
+			}
+			self.suggestion_index = self.suggestion_index.min(matching.len().saturating_sub(1));
+			let enter = !self.ime_frame
+				&& ui
+					.ctx()
+					.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+			let mut chosen = None;
+			egui::ScrollArea::vertical()
+				.max_height(260.0)
+				.show(ui, |ui| {
+					for (index, (label, id)) in matching.iter().enumerate() {
+						let selected = index == self.suggestion_index;
+						let row = if key == "in" {
+							let channel = channels.iter().find(|channel| channel.id == *id);
+							channel
+								.map(|channel| filters::channel_row(ui, state, channel, selected))
+						} else {
+							let user = users.iter().find(|user| user.id == *id);
+							user.map(|user| {
+								filters::user_row(ui, user, avatars, state.demo, selected)
+							})
+						};
+						let Some(row) = row else {
+							continue;
+						};
+						if selected && (up || down) {
+							row.scroll_to_me(None);
+						}
+						if row.clicked() || (enter && selected) {
+							chosen = Some((label.clone(), *id));
+						}
+					}
+					if matching.is_empty() {
+						ui.label(crate::i18n::translate_if_key(if key == "in" {
+							"search-overlays-no-matching-channels"
+						} else {
+							"search-overlays-no-matching-users-in-this-conversation"
+						}));
+					}
+				});
+			if let Some((label, id)) = chosen {
+				let label = if key == "in" {
+					label
+				} else {
+					self.labels.user_token(label, id, &users)
+				};
+				let query = format!("{}{key}:{label} ", &self.query[..start]);
+				if model::valid_search_query(&query) {
+					self.labels.remember(
+						if key == "in" { "channel" } else { "user" },
+						&label,
+						id,
+						&query,
+					);
+					self.query = query;
+					self.filters_open = false;
+					self.focus = true;
+					// Like Discord, picking someone shows their messages at once.
+					submit = state.can_search();
+				}
+			}
+		} else {
+			let server = filters::guild(state).is_some();
+			let menu: Vec<_> = [
+				(
+					"search-open-filters-from-a-specific-user",
+					"search-open-filters-from-user",
+					"from",
+				),
+				(
+					"search-open-filters-in-a-specific-channel",
+					"search-open-filters-in-channel",
+					"in",
+				),
+				(
+					"search-open-filters-includes-a-specific-type-of-data",
+					"search-open-filters-has-link-embed-or-file",
+					"has",
+				),
+				(
+					"search-open-filters-mentions-a-specific-user",
+					"search-open-filters-mentions-user",
+					"mentions",
+				),
+				(
+					"search-open-filters-more-filters",
+					"search-open-filters-dates-author-type-and-more",
+					"",
+				),
+			]
+			.into_iter()
+			.filter(|(_, _, key)| *key != "in" || server)
+			.collect();
+			// Row 0 searches the typed text, then come the filters and the history.
+			let rows = 1 + menu.len() + self.history.len();
+			let down = ui
+				.ctx()
+				.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown));
+			let up = ui
+				.ctx()
+				.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp));
+			if down {
+				self.suggestion_index = self.suggestion_index.saturating_add(1);
+			}
+			if up {
+				self.suggestion_index = self.suggestion_index.saturating_sub(1);
+			}
+			self.suggestion_index = self.suggestion_index.min(rows - 1);
+			let selected = self.suggestion_index;
+			// Read after the arrow keys, so Enter acts on the row they moved to.
+			let enter = !self.ime_frame
+				&& ui
+					.ctx()
+					.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+			// Fill the highlighted row, like the user and channel lists.
+			let highlight =
+				|ui: &egui::Ui, background: egui::layers::ShapeIdx, row: &egui::Response| {
+					if !row.hovered() {
+						ui.painter().set(
+							background,
+							egui::Shape::rect_filled(row.rect, 6, colors.raised),
+						);
+					}
+				};
+			let searchable = state.can_search() && self.wire(state).is_ok();
+			let background = ui.painter().add(egui::Shape::Noop);
+			let row = ui
+				.add_enabled_ui(searchable, |ui| {
+					filters::suggestion_row(
+						ui,
+						"search",
+						&format!(
+							"{} {}",
+							crate::i18n::translate("search-overlays-search-for"),
+							self.query.trim()
+						),
+						"",
+					)
+				})
+				.inner;
+			if selected == 0 && searchable {
+				highlight(ui, background, &row);
+			}
+			submit = row.clicked() || (enter && selected == 0 && searchable);
+			ui.separator();
+			ui.add_space(6.0);
+			ui.horizontal(|ui| {
+				ui.add_space(10.0);
+				ui.label(
+					design::semibold(ui, crate::i18n::translate("search-overlays-filters"), 12.0)
+						.color(colors.muted),
+				);
+			});
+			for (index, (title, detail, key)) in menu.into_iter().enumerate() {
+				let index = 1 + index;
+				let background = ui.painter().add(egui::Shape::Noop);
+				let row = filters::suggestion_row(
+					ui,
+					key,
+					&crate::i18n::translate_if_key(title),
+					&crate::i18n::translate_if_key(detail),
+				);
+				if selected == index {
+					highlight(ui, background, &row);
+				}
+				if row.clicked() || (enter && selected == index) {
+					if matches!(key, "from" | "mentions" | "in" | "has") {
+						let query = format!("{} {key}:", self.query.trim());
+						if query.len() <= 1024 && query.chars().count() <= 256 {
+							self.query = query.trim_start().to_owned();
+							self.focus = true;
+							// The value list that opens next starts at its first row.
+							self.suggestion_index = 0;
+						}
+					} else {
+						self.open_filters(state);
+					}
+				}
+			}
+			if !self.history.is_empty() {
+				ui.separator();
+				ui.add_space(4.0);
+				let mut clear = false;
+				ui.horizontal(|ui| {
+					ui.add_space(10.0);
+					ui.label(
+						design::semibold(
+							ui,
+							crate::i18n::translate("search-overlays-history"),
+							12.0,
+						)
+						.color(colors.muted),
+					);
+					ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+						clear = icons::button(
+							ui,
+							icons::Icon::Trash,
+							22.0,
+							&crate::i18n::translate("search-overlays-clear-history"),
+						)
+						.clicked();
+					});
+				});
+				let first = rows - self.history.len();
+				for (index, query) in self.history.clone().into_iter().enumerate() {
+					let index = first + index;
+					let label = filters::display(&query, state, &mut self.labels);
+					let background = ui.painter().add(egui::Shape::Noop);
+					let row = filters::suggestion_row(ui, "history", &label, "");
+					if selected == index {
+						highlight(ui, background, &row);
+					}
+					if row.clicked() || (enter && selected == index) {
+						repeat = Some(query);
+					}
+				}
+				if clear {
+					self.history.clear();
+				} else if repeat.is_some() {
+					self.focus = true;
+				}
+			}
+		}
+		(submit, repeat)
+	}
+
 	pub fn pane(
 		&mut self,
 		ui: &mut egui::Ui,
@@ -1209,64 +1201,74 @@ impl SearchUi {
 				filters.len()
 			}
 		});
-		ui.allocate_ui_with_layout(
-			egui::vec2(ui.available_width(), CHIP_HEIGHT),
-			egui::Layout::left_to_right(egui::Align::Center),
-			|ui| {
-				ui.label(design::semibold(ui, title, 14.0).color(colors.text_strong));
-				ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-					ui.spacing_mut().item_spacing.x = 8.0;
-					let settings_label = crate::i18n::translate("search-pane-settings");
-					let settings = chip(ui, Chip::icon(icons::Icon::Gear, &settings_label));
-					egui::Popup::menu(&settings).show(|ui| {
-						ui.checkbox(
-							&mut self.hide_highlight,
-							crate::i18n::translate("search-pane-hide-matching-text-highlight"),
-						);
-					});
-					let sort_label = crate::i18n::translate("search-pane-sort");
-					let sort = chip(ui, Chip::new(icons::Icon::SortArrows, &sort_label));
-					egui::Popup::menu(&sort).show(|ui| {
-						// Discord sorts every match, so Oldest starts at the very first message and
-						// its last page holds the most recent one.
-						let mut oldest = state.search_oldest;
-						ui.radio_value(
-							&mut oldest,
-							false,
-							crate::i18n::translate("search-pane-newest-first"),
-						);
-						ui.radio_value(
-							&mut oldest,
-							true,
-							crate::i18n::translate("search-pane-oldest-first"),
-						);
-						if oldest != state.search_oldest {
-							state.search_oldest = oldest;
-							if let Some(query) = state
-								.search
-								.as_ref()
-								.filter(|view| !view.pins)
-								.map(|view| view.query.clone())
-								&& let Some(command) = state.request_search(query, None)
-							{
-								commands.push(command);
-							}
-						}
-					});
-					let label = if filter_count > 0 {
-						crate::i18n::translate_args(
-							"search-pane-filter-count",
-							&[("count", &filter_count.to_string())],
-						)
-					} else {
-						crate::i18n::translate("search-overlays-filters")
-					};
-					if chip(ui, Chip::new(icons::Icon::Sliders, &label)).clicked() {
-						self.open_filters(state);
+		let mut chips = |ui: &mut egui::Ui| {
+			ui.spacing_mut().item_spacing.x = 8.0;
+			let settings_label = crate::i18n::translate("search-pane-settings");
+			let settings = chip(ui, Chip::icon(icons::Icon::Gear, &settings_label));
+			egui::Popup::menu(&settings).show(|ui| {
+				ui.checkbox(
+					&mut self.hide_highlight,
+					crate::i18n::translate("search-pane-hide-matching-text-highlight"),
+				);
+			});
+			let sort_label = crate::i18n::translate("search-pane-sort");
+			let sort = chip(ui, Chip::new(icons::Icon::SortArrows, &sort_label));
+			egui::Popup::menu(&sort).show(|ui| {
+				// Discord sorts every match, so Oldest starts at the very first message and
+				// its last page holds the most recent one.
+				let mut oldest = state.search_oldest;
+				ui.radio_value(
+					&mut oldest,
+					false,
+					crate::i18n::translate("search-pane-newest-first"),
+				);
+				ui.radio_value(
+					&mut oldest,
+					true,
+					crate::i18n::translate("search-pane-oldest-first"),
+				);
+				if oldest != state.search_oldest {
+					state.search_oldest = oldest;
+					if let Some(query) = state
+						.search
+						.as_ref()
+						.filter(|view| !view.pins)
+						.map(|view| view.query.clone())
+						&& let Some(command) = state.request_search(query, None)
+					{
+						commands.push(command);
 					}
-				});
-			},
-		);
+				}
+			});
+			let label = if filter_count > 0 {
+				crate::i18n::translate_args(
+					"search-pane-filter-count",
+					&[("count", &filter_count.to_string())],
+				)
+			} else {
+				crate::i18n::translate("search-overlays-filters")
+			};
+			if chip(ui, Chip::new(icons::Icon::Sliders, &label)).clicked() {
+				self.open_filters(state);
+			}
+		};
+		if ui.ctx().options(|options| options.touch_layout) {
+			// A phone has no room for the title beside three thumb-sized chips:
+			// let the row wrap instead of clipping the filters off the edge.
+			ui.horizontal_wrapped(|ui| {
+				ui.label(design::semibold(ui, title, 14.0).color(colors.text_strong));
+				chips(ui);
+			});
+		} else {
+			ui.allocate_ui_with_layout(
+				egui::vec2(ui.available_width(), CHIP_HEIGHT),
+				egui::Layout::left_to_right(egui::Align::Center),
+				|ui| {
+					ui.label(design::semibold(ui, title, 14.0).color(colors.text_strong));
+					ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), chips);
+				},
+			);
+		}
 		hairline(ui);
 		if !allowed {
 			design::notice(
@@ -1424,7 +1426,7 @@ impl SearchUi {
 				.size()
 				.x
 		};
-		const SLOT: f32 = 30.0;
+		let slot = pager_slot(ui);
 		const GAP: f32 = 4.0;
 		let arrows = |labels: bool| {
 			2.0 * (16.0 + 16.0)
@@ -1435,11 +1437,11 @@ impl SearchUi {
 				}
 		};
 		let fits = |slots: usize, labels: bool| {
-			slots.min(pages as usize) as f32 * (SLOT + GAP) + arrows(labels) + 2.0 * GAP
+			slots.min(pages as usize) as f32 * (slot + GAP) + arrows(labels) + 2.0 * GAP
 		};
 		let available = ui.available_width();
 		let retry = view.error.is_some();
-		let reserve = if retry { SLOT + GAP } else { 0.0 };
+		let reserve = if retry { slot + GAP } else { 0.0 };
 		let (slots, labels) = [(7, true), (5, true), (5, false), (0, false)]
 			.into_iter()
 			.find(|(slots, labels)| *slots == 0 || fits(*slots, *labels) + reserve <= available)
@@ -1465,7 +1467,7 @@ impl SearchUi {
 					});
 					let width = 32.0 + galley.as_ref().map_or(0.0, |g| g.size().x + 6.0);
 					let (rect, response) = ui.allocate_exact_size(
-						egui::vec2(width, SLOT),
+						egui::vec2(width, slot),
 						if enabled {
 							egui::Sense::click()
 						} else {
@@ -1837,6 +1839,9 @@ impl SearchUi {
 		let hot = background.as_ref().is_some_and(|response| {
 			ui.rect_contains_pointer(response.rect) || response.has_focus()
 		});
+		// A result's menu opens from a right-click, a long press or, on a phone,
+		// the always-visible "more" button inside the card.
+		let mut open_menu = false;
 		if let Some(response) = &background {
 			response.widget_info(|| {
 				egui::WidgetInfo::labeled(
@@ -1854,11 +1859,11 @@ impl SearchUi {
 			}
 			// Text and media inside the card take the pointer, so the menu opens from any
 			// secondary click within the card, as on a message in the conversation.
-			let open = ui.rect_contains_pointer(response.rect)
+			open_menu = ui.rect_contains_pointer(response.rect)
 				&& !egui::Popup::is_any_open(ui.ctx())
 				&& (ui.input(|i| i.pointer.secondary_clicked())
-					|| crate::select::open_menu(ui.ctx()));
-			self.result_menu(response, open, state, hit);
+					|| crate::select::open_menu(ui.ctx())
+					|| crate::mobile::long_press(ui.ctx(), response.rect));
 		}
 		let frame = egui::Frame::new()
 			.fill(if hot { colors.raised } else { colors.base })
@@ -1881,7 +1886,14 @@ impl SearchUi {
 						ui.set_width(ui.available_width());
 						ui.spacing_mut().item_spacing.y = 2.0;
 						ui.allocate_ui_with_layout(
-							egui::vec2(ui.available_width(), 24.0),
+							egui::vec2(
+								ui.available_width(),
+								if ui.ctx().options(|options| options.touch_layout) {
+									40.0
+								} else {
+									24.0
+								},
+							),
 							egui::Layout::left_to_right(egui::Align::Center),
 							|ui| {
 								ui.spacing_mut().item_spacing.x = 8.0;
@@ -1931,6 +1943,25 @@ impl SearchUi {
 											jump.height = 24.0;
 											if chip(ui, jump).clicked() {
 												*target = Some(hit.id);
+											}
+										},
+									);
+								}
+								// No hover on a phone, so the card's menu needs a
+								// visible target of its own.
+								if ui.ctx().options(|options| options.touch_layout) {
+									ui.with_layout(
+										egui::Layout::right_to_left(egui::Align::Center),
+										|ui| {
+											if icons::button(
+												ui,
+												icons::Icon::More,
+												40.0,
+												&crate::i18n::translate("more"),
+											)
+											.clicked()
+											{
+												open_menu = true;
 											}
 										},
 									);
@@ -2074,6 +2105,9 @@ impl SearchUi {
 				});
 			});
 		ui.data_mut(|data| data.insert_temp(card_id, frame.response.rect));
+		if let Some(response) = &background {
+			self.result_menu(response, open_menu, state, hit);
+		}
 	}
 }
 
@@ -2134,14 +2168,17 @@ impl<'a> Chip<'a> {
 }
 fn chip(ui: &mut egui::Ui, chip: Chip<'_>) -> egui::Response {
 	let colors = design::palette(ui);
-	let icon_size = (chip.height * 0.5).round();
-	let padding = (chip.height * 0.3).round();
+	// A chip is a button: on a phone it takes a thumb-sized row even when the
+	// caller asked for a compact one.
+	let height = if ui.ctx().options(|options| options.touch_layout) {
+		chip.height.max(40.0)
+	} else {
+		chip.height
+	};
+	let icon_size = (height * 0.5).round();
+	let padding = (height * 0.3).round();
 	let font = egui::FontId::new(
-		if chip.height < CHIP_HEIGHT {
-			12.0
-		} else {
-			13.0
-		},
+		if height < CHIP_HEIGHT { 12.0 } else { 13.0 },
 		design::medium_family(ui.ctx()),
 	);
 	let galley = chip.label.map(|label| {
@@ -2158,8 +2195,7 @@ fn chip(ui: &mut egui::Ui, chip: Chip<'_>) -> egui::Response {
 			width += 6.0;
 		}
 	}
-	let (rect, response) =
-		ui.allocate_exact_size(egui::vec2(width, chip.height), egui::Sense::click());
+	let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
 	let enabled = ui.is_enabled();
 	response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, chip.tooltip));
 	let hot = response.hovered() || response.has_focus();
@@ -2244,10 +2280,20 @@ fn page_slots(current: u32, pages: u32, slots: usize) -> Vec<Option<u32>> {
 	out
 }
 
+/// Side of one pager control: a thumb needs a bigger target than a cursor does.
+fn pager_slot(ui: &egui::Ui) -> f32 {
+	if ui.ctx().options(|options| options.touch_layout) {
+		40.0
+	} else {
+		30.0
+	}
+}
+
 /// Round page number; the current page is filled with the accent like Discord's.
 fn page_button(ui: &mut egui::Ui, page: u32, current: bool) -> egui::Response {
 	let colors = design::palette(ui);
-	let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(30.0), egui::Sense::click());
+	let slot = pager_slot(ui);
+	let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(slot), egui::Sense::click());
 	let label = (page + 1).to_string();
 	response.widget_info(|| {
 		egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), current, &label)
@@ -2255,10 +2301,10 @@ fn page_button(ui: &mut egui::Ui, page: u32, current: bool) -> egui::Response {
 	let hot = response.hovered() || response.has_focus();
 	if current {
 		ui.painter()
-			.circle_filled(rect.center(), 15.0, colors.accent);
+			.circle_filled(rect.center(), slot * 0.5, colors.accent);
 	} else if hot {
 		ui.painter()
-			.circle_filled(rect.center(), 15.0, colors.hover);
+			.circle_filled(rect.center(), slot * 0.5, colors.hover);
 	}
 	ui.painter().text(
 		rect.center(),
@@ -2279,7 +2325,8 @@ fn page_button(ui: &mut egui::Ui, page: u32, current: bool) -> egui::Response {
 /// Gap between page numbers; opens the jump-to-page field.
 fn page_gap(ui: &mut egui::Ui) -> egui::Response {
 	let colors = design::palette(ui);
-	let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(30.0), egui::Sense::click());
+	let slot = pager_slot(ui);
+	let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(slot), egui::Sense::click());
 	response.widget_info(|| {
 		egui::WidgetInfo::labeled(
 			egui::Role::Button,
@@ -2290,7 +2337,7 @@ fn page_gap(ui: &mut egui::Ui) -> egui::Response {
 	let hot = response.hovered() || response.has_focus();
 	if hot {
 		ui.painter()
-			.circle_filled(rect.center(), 15.0, colors.hover);
+			.circle_filled(rect.center(), slot * 0.5, colors.hover);
 	}
 	ui.painter().text(
 		rect.center(),

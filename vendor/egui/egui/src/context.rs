@@ -526,7 +526,9 @@ impl ContextImpl {
             pixels_per_point,
             self.memory.options.input_options,
         );
-        let repaint_after = viewport.input.wants_repaint_after();
+        let repaint_after = viewport
+            .input
+            .wants_repaint_after(self.memory.options.touch_layout);
 
         let content_rect = viewport.input.content_rect();
 
@@ -556,12 +558,14 @@ impl ContextImpl {
                 WidgetHits::default()
             };
 
+            let touch_layout = self.memory.options.touch_layout;
             viewport.interact_widgets = crate::interaction::interact(
                 &viewport.interact_widgets,
                 &viewport.prev_pass.widgets,
                 &viewport.hits,
                 &viewport.input,
                 self.memory.interaction_mut(),
+                touch_layout,
             );
         }
 

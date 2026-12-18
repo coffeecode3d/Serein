@@ -24,6 +24,34 @@ pub(crate) fn touch_layout() -> bool {
 	TOUCH_LAYOUT.load(Ordering::Relaxed)
 }
 
+/// How long a finger must rest before a row treats it as a long press.
+const LONG_PRESS: f64 = 0.45;
+
+/// A finger held still on `rect` long enough to mean "show the actions".
+///
+/// egui's own long-touch only runs when it saw touch events, and a compositor
+/// may deliver a finger as an ordinary pointer. Rows that need a menu on touch
+/// ask this instead, so the gesture does not depend on which widget inside the
+/// row happened to sense the press.
+pub(crate) fn long_press(ctx: &egui::Context, rect: egui::Rect) -> bool {
+	if !touch_layout() {
+		return false;
+	}
+	ctx.input(|input| {
+		let held = input.pointer.any_down()
+			&& !input.pointer.is_decidedly_dragging()
+			&& input
+				.pointer
+				.press_origin()
+				.is_some_and(|pos| rect.contains(pos));
+		let long = input
+			.pointer
+			.press_start_time()
+			.is_some_and(|start| input.time - start > LONG_PRESS);
+		held && long
+	})
+}
+
 /// Which kind of screen the client is drawing for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FormFactor {
@@ -87,8 +115,6 @@ const PHONE_LANDSCAPE_POINTS: f32 = 900.0;
 /// which is where a thumb naturally swipes from.
 const OPEN_BAND: f32 = 0.6;
 
-/// Height of the composer strip above the keyboard, in points at zoom 1.
-const COMPOSER_BAND: f32 = 120.0;
 /// Smallest touch target that feels right with a thumb.
 pub const TOUCH_TARGET: f32 = 44.0;
 
@@ -257,7 +283,6 @@ impl Mobile {
 			// Long-press opens message actions, so it has to be easy to hit: a
 			// shorter hold than a desktop "press and hold for a menu".
 			style.interaction.show_tooltips_only_when_still = true;
-			style.interaction.show_tooltips_only_when_still = true;
 			// Dragging across a label would otherwise start a text selection and
 			// swallow the swipe, so scrolling stopped working on touch.
 			style.interaction.selectable_labels = false;
@@ -389,17 +414,21 @@ impl Mobile {
 			return;
 		}
 		let dx = pos.x - press.x;
+		let dy = pos.y - press.y;
+		// A scroll is mostly vertical; a swipe is mostly horizontal. Without this
+		// a wobbly finger scrolling the chat or the drawer would open or close it.
+		let sideways = dx.abs() > dy.abs();
 		if self.nav_open {
 			// Any leftward drag closes it; the drawer covers most of the screen,
 			// so the usual "swipe the thing out the way you brought it in" works.
-			if dx < -width * 0.16 {
+			if sideways && dx < -width * 0.16 {
 				self.nav_open = false;
 			}
 			return;
 		}
 		// From the left third, so the pull works even though the compositor owns
 		// the outermost pixels for its own back gesture.
-		if press.x > width * OPEN_BAND || dx <= width * 0.16 {
+		if !sideways || press.x > width * OPEN_BAND || dx <= width * 0.16 {
 			return;
 		}
 		self.open_nav(selected);
@@ -459,6 +488,146 @@ mod tests {
 		let ctx = egui::Context::default();
 		// A 1080p touchscreen laptop keeps the desktop layout.
 		assert!(!frame(&ctx, egui::vec2(1600.0, 1000.0), vec![touch()]));
+	}
+
+	#[test]
+	fn a_still_press_is_a_long_touch_when_a_finger_arrives_as_a_pointer() {
+		// Denial may deliver a finger as an ordinary pointer, so egui never sees a
+		// touch event. On a touch layout a still press must still open the
+		// press-and-hold menus, and the frame at the threshold must be scheduled.
+		let ctx = egui::Context::default();
+		ctx.options_mut(|options| {
+			options.touch_layout = true;
+			options.input_options.max_click_duration = 0.5;
+		});
+		let size = egui::vec2(411.0, 891.0);
+		let press = egui::pos2(50.0, 20.0);
+		let mut secondary = false;
+		let frame = |events, time: f64, secondary: &mut bool| {
+			ctx.run_ui(
+				egui::RawInput {
+					screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+					events,
+					focused: true,
+					time: Some(time),
+					..Default::default()
+				},
+				|ui| {
+					let (_, response) =
+						ui.allocate_exact_size(egui::vec2(120.0, 40.0), egui::Sense::click());
+					*secondary |= response.secondary_clicked();
+				},
+			)
+			.drop_without_applying_deltas();
+		};
+		// The press must land on a widget laid out in an earlier frame, as it does
+		// in the app.
+		frame(Vec::new(), 0.0, &mut secondary);
+		frame(
+			vec![
+				egui::Event::PointerMoved(press),
+				egui::Event::PointerButton {
+					pos: press,
+					button: egui::PointerButton::Primary,
+					pressed: true,
+					modifiers: egui::Modifiers::NONE,
+				},
+			],
+			0.1,
+			&mut secondary,
+		);
+		assert!(!secondary, "a press alone is not a long touch yet");
+		frame(Vec::new(), 0.7, &mut secondary);
+		assert!(
+			secondary,
+			"holding still past the threshold is a long touch"
+		);
+	}
+
+	#[test]
+	fn a_popup_stays_above_the_keyboard_inset() {
+		// The app reports the keyboard as a bottom inset; a menu anchored low
+		// must flip above it instead of opening under the keys.
+		let ctx = egui::Context::default();
+		ctx.options_mut(|options| {
+			options.touch_layout = true;
+			options.bottom_inset = 400.0;
+		});
+		let screen = egui::vec2(411.0, 891.0);
+		let mut popup = None;
+		for _ in 0..4 {
+			ctx.run_ui(
+				egui::RawInput {
+					screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, screen)),
+					focused: true,
+					..Default::default()
+				},
+				|ui| {
+					// The button sits just above the keyboard, as a composer
+					// control does; its menu has to fit in the strip that is left.
+					ui.add_space(screen.y - 400.0 - 50.0);
+					let (_, response) =
+						ui.allocate_exact_size(egui::vec2(120.0, 40.0), egui::Sense::click());
+					popup = egui::Popup::menu(&response)
+						.open_memory(Some(egui::SetOpenCommand::Bool(true)))
+						.show(|ui| {
+							ui.label("menu");
+						})
+						.map(|popup| popup.response.rect);
+				},
+			)
+			.drop_without_applying_deltas();
+		}
+		let popup = popup.expect("the menu opens");
+		assert!(
+			popup.bottom() <= screen.y - 400.0 + 1.0,
+			"menu at {popup:?} is under the keyboard"
+		);
+	}
+
+	#[test]
+	fn a_vertical_scroll_never_opens_or_closes_the_drawer() {
+		let size = egui::vec2(411.0, 891.0);
+		let frame = |ctx: &egui::Context, events| {
+			ctx.run_ui(
+				egui::RawInput {
+					screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+					events,
+					focused: true,
+					time: Some(0.0),
+					..Default::default()
+				},
+				|_| {},
+			)
+			.drop_without_applying_deltas();
+		};
+		let press = |pos| egui::Event::PointerButton {
+			pos,
+			button: egui::PointerButton::Primary,
+			pressed: true,
+			modifiers: egui::Modifiers::NONE,
+		};
+		let drag = |start: egui::Pos2, end: egui::Pos2| {
+			let ctx = egui::Context::default();
+			frame(&ctx, vec![egui::Event::PointerMoved(start), press(start)]);
+			frame(&ctx, vec![egui::Event::PointerMoved(end)]);
+			ctx
+		};
+		let mut mobile = Mobile {
+			form: FormFactor::Phone,
+			..Mobile::default()
+		};
+		// A mostly vertical drag from the left edge is a scroll, not a pull.
+		let ctx = drag(egui::pos2(40.0, 300.0), egui::pos2(120.0, 620.0));
+		mobile.gestures(&ctx, None);
+		assert!(
+			!mobile.nav_open(),
+			"a vertical scroll does not open the drawer"
+		);
+		// A horizontal pull does.
+		let ctx = drag(egui::pos2(40.0, 300.0), egui::pos2(300.0, 310.0));
+		mobile.gestures(&ctx, None);
+		assert!(mobile.nav_open(), "a sideways pull opens the drawer");
 	}
 
 	#[test]

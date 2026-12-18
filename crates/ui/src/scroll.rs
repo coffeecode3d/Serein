@@ -654,3 +654,68 @@ mod tests {
 		assert!(!session.holding());
 	}
 }
+
+#[cfg(test)]
+mod touch_tests {
+	use super::*;
+	use egui::{Event, PointerButton, Pos2};
+
+	/// The rail relies on this: its tiles sense clicks only, so a finger drag
+	/// must still reach the ScrollArea underneath (and get its kinetic fling).
+	#[test]
+	fn a_drag_starting_on_a_click_row_scrolls_the_area() {
+		let ctx = egui::Context::default();
+		ctx.options_mut(|options| options.touch_layout = true);
+		let size = egui::vec2(300.0, 400.0);
+		let origin = Pos2::new(150.0, 350.0);
+		let frames: Vec<Vec<Event>> = vec![
+			vec![],
+			vec![Event::PointerMoved(origin)],
+			vec![Event::PointerButton {
+				pos: origin,
+				button: PointerButton::Primary,
+				pressed: true,
+				modifiers: egui::Modifiers::NONE,
+			}],
+			vec![Event::PointerMoved(Pos2::new(150.0, 300.0))],
+			vec![Event::PointerMoved(Pos2::new(150.0, 250.0))],
+			vec![Event::PointerMoved(Pos2::new(150.0, 200.0))],
+			vec![Event::PointerButton {
+				pos: Pos2::new(150.0, 200.0),
+				button: PointerButton::Primary,
+				pressed: false,
+				modifiers: egui::Modifiers::NONE,
+			}],
+		];
+		let mut offset = None;
+		for events in frames {
+			ctx.run_ui(
+				egui::RawInput {
+					screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, size)),
+					events,
+					focused: true,
+					time: Some(0.0),
+					..Default::default()
+				},
+				|ui| {
+					ScrollArea::vertical().id_salt("probe").show(ui, |ui| {
+						for _ in 0..100 {
+							ui.allocate_exact_size(
+								egui::vec2(ui.available_width(), 40.0),
+								egui::Sense::click(),
+							);
+						}
+					});
+					let id = ui.make_persistent_id(egui::IdSalt::new("probe"));
+					offset = egui::scroll_area::State::load(ui.ctx(), id)
+						.map(|state| state.clamped_offset().y);
+				},
+			)
+			.drop_without_applying_deltas();
+		}
+		assert!(
+			offset.is_some_and(|offset| offset > 0.0),
+			"a drag on click rows scrolls"
+		);
+	}
+}

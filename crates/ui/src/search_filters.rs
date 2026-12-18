@@ -560,8 +560,15 @@ pub fn channel_row(
 	selected: bool,
 ) -> egui::Response {
 	let colors = design::palette(ui);
-	let (rect, response) =
-		ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
+	let height = if ui.ctx().options(|options| options.touch_layout) {
+		44.0
+	} else {
+		32.0
+	};
+	let (rect, response) = ui.allocate_exact_size(
+		egui::vec2(ui.available_width(), height),
+		egui::Sense::click(),
+	);
 	if selected || response.hovered() || response.has_focus() {
 		ui.painter().rect_filled(rect, 8, colors.raised);
 	}
@@ -606,8 +613,15 @@ pub fn user_row(
 		Some(handle) => std::borrow::Cow::Owned(format!("{}  {handle}", user.name)),
 		None => std::borrow::Cow::Borrowed(user.name.as_str()),
 	};
-	let (rect, response) =
-		ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::click());
+	let height = if ui.ctx().options(|options| options.touch_layout) {
+		44.0
+	} else {
+		36.0
+	};
+	let (rect, response) = ui.allocate_exact_size(
+		egui::vec2(ui.available_width(), height),
+		egui::Sense::click(),
+	);
 	if selected || response.hovered() || response.has_focus() {
 		ui.painter().rect_filled(rect, 8, colors.raised);
 	}

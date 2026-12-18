@@ -210,6 +210,16 @@ pub struct Options {
     /// Default: `false`.
     pub touch_layout: bool,
 
+    /// An occluded strip at the bottom of the window, in points, that floating
+    /// UI (menus, tooltips, popups) keeps clear of: an on-screen keyboard, for
+    /// example.
+    ///
+    /// Serein sets this to the animated keyboard height on a phone, so a menu
+    /// anchored near the composer does not open underneath the keys.
+    ///
+    /// Default: `0.0`.
+    pub bottom_inset: f32,
+
     /// Preference for selection between dark and light [`crate::Context::global_style`]
     /// as the active style used by all subsequent windows, panels, etc.
     ///
@@ -339,6 +349,7 @@ impl Default for Options {
             dark_style: Arc::new(Theme::Dark.default_style()),
             light_style: Arc::new(Theme::Light.default_style()),
             touch_layout: false,
+            bottom_inset: 0.0,
             theme_preference: Default::default(),
             fallback_theme: Theme::Dark,
             system_theme: None,
@@ -405,6 +416,7 @@ impl Options {
             light_style,
             // Carried by the destination options; nothing to migrate into it.
             touch_layout: _,
+            bottom_inset: _,
             theme_preference,
             fallback_theme: _,
             system_theme: _,

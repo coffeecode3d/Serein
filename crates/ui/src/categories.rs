@@ -1159,7 +1159,11 @@ impl MessagingUi {
 									ui.allocate_exact_size(
 										egui::vec2(ui.available_width(), row_height),
 										if enabled || channel.guild.is_some() {
-											if draggable || draggable_pin {
+											// A finger dragging a row is scrolling the list. Reordering
+											// stays a desktop affordance; the row's menu has the rest.
+											if (draggable || draggable_pin)
+												&& !crate::mobile::touch_layout()
+											{
 												egui::Sense::click_and_drag()
 											} else {
 												egui::Sense::click()

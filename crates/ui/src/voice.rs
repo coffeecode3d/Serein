@@ -565,7 +565,9 @@ impl MessagingUi {
 				ui.allocate_exact_size(
 					egui::vec2(ui.available_width(), 34.0),
 					if viewable {
-						if draggable {
+						// A finger drag on a row is scrolling the list; reordering
+						// stays a desktop affordance.
+						if draggable && !crate::mobile::touch_layout() {
 							egui::Sense::click_and_drag()
 						} else {
 							egui::Sense::click()
@@ -861,7 +863,7 @@ impl MessagingUi {
 					};
 				let (rect, row) = ui.allocate_exact_size(
 					egui::vec2(ui.available_width(), 34.0),
-					if draggable {
+					if draggable && !crate::mobile::touch_layout() {
 						egui::Sense::click_and_drag()
 					} else {
 						egui::Sense::click()

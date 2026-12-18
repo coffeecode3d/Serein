@@ -150,7 +150,7 @@ Implementation order:
    the emoji picker grid. **Not yet**; the narrow member list already falls back
    to a dialog (`members_narrow_open`), which is the right shape on a phone.
 6. Settings and search as full-screen pages instead of centred dialogs.
-   **Not yet.**
+   **Search is full-screen on phones now**; settings are still dialogs.
 
 ## What the first slice does
 
@@ -167,8 +167,9 @@ Implementation order:
 - Drawer navigation with a hand-drawn menu button (the icon set has no menu
   glyph), dimmed backdrop, tap-outside to close, left-edge pull-in and
   leftward swipe to dismiss.
-- `SEREIN_FORM_FACTOR=phone cargo test -p ui --lib mobile::` covers detection
-  and drawer bookkeeping.
+- `cargo test -p ui --lib mobile::` covers detection and drawer bookkeeping. Do not set
+  `SEREIN_FORM_FACTOR=phone` for it: the override wins over detection, and the tests
+  that expect a desktop frame to stay desktop then fail by design.
 
 Known gap after slice one: the conversation is still a desktop conversation at
 phone width. It works, and it is the right thing to look at on the device

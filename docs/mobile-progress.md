@@ -93,6 +93,39 @@ Drawer pulls from the left 60%, slides over 260 ms. Rail name cards and the
 message toolstrip never appear on touch. Menus: 34 pt rows, capped to the screen
 with their own scrolling.
 
+## Upstream merge (December 2026)
+
+The fork was merged with upstream `main` at `fb2faa47` (207 upstream commits). Conflicts were in
+the three files both sides rewrote heavily: `crates/ui/src/lib.rs` (upstream split `show` into
+`show` and `show_frame`, and inlined the navigation column), `notifications.rs` (rail content
+gained the live-edge read skip) and `timeline.rs` (row menu conditions). The mobile layout keeps
+upstream's inline column for landscape/tablet and the drawer for portrait, and the rail keeps one
+scroll path (below). Upstream also removed `workspace.package.rust-version`, so
+`denial-insets` no longer inherits it.
+
+After the merge the toolchain is 1.100.1 (`rust-toolchain.toml`) and the UI crate builds and its
+tests pass with `cargo test -p ui --lib`.
+
+## Touch polish after the merge
+
+- **Long press reaches every menu.** egui's press-and-hold only runs when it saw real touch
+  events; Denial can deliver a finger as a pointer, so context menus never opened. The vendored
+  egui now treats a still primary press as the long touch when `Options::touch_layout` is set,
+  and schedules the repaint at the threshold. `mobile::long_press` is the app-level version for
+  rows whose press lands on a child widget (message rows, result cards).
+- **Menus stay above the keyboard.** The app reports the animated keyboard height as egui's
+  new `Options::bottom_inset`; popup placement and the menu height cap keep floating UI out
+  of that strip instead of opening it under the keys.
+- **Rail scrolling has one path again.** A finger drag that starts on a click-sensing tile does
+  reach a plain `ScrollArea` (covered by a test in `scroll.rs`), so the hand-rolled pointer drag
+  is gone: the rail uses egui's drag with its kinetic fling, plus Serein's session for the wheel.
+- **Search on a phone is a full screen.** While search is open in portrait, the header row is a
+  back arrow plus the full-width query field, and the results take the whole body instead of a
+  60% column beside the chat. Landscape and tablets keep the side pane.
+- **Search results are thumb-sized.** The toolbar wraps instead of clipping, chips are at least
+  40 points tall, the pager buttons grow to 40 points, the filter popup caps to the screen and
+   scrolls, and each result card has a visible "more" button for its menu.
+
 ## Known Denial-side gaps
 
 - `keyboard_inset_height()` returns 0 unless `mobile_shell && surface_on_phone()`,
@@ -104,14 +137,12 @@ with their own scrolling.
 
 ## Open
 
-1. Keyboard does not push the composer at chat open; the fallback triggers only on a
-   tap. Fix: drive it from `memory.focused()` rather than a tap flag.
-2. Second tap on the composer makes the keyboard bounce. Prime suspect: the 450 ms
-   `max_click_duration` turns a normal tap into a long touch (secondary click), which
-   blurs the field. Raise it for touch.
-3. Message hover toolbar must not appear on touch; a long press should open the full
-   actions menu instead. Gate lives in `timeline.rs` around the `toolbar_rect` block.
-4. Server rail scrolling works about one attempt in ten: the rail goes through
-   `scroll::Session::attach`, a custom scroller that handles the pointer itself.
-   Bypass it on touch the way the channel list does.
-5. Context menus: popup cap exists in the vendored egui; row density is 38 pt.
+1. Composer lift at chat open still needs a device check: the fallback now follows
+   `memory.focused()` instead of a tap flag, but Denial's reported inset stays unreliable.
+2. Second tap on the composer making the keyboard bounce: `max_click_duration` is 850 ms for
+   touch now, which is the suspected fix; confirm on the phone.
+3. Menu density on touch (34-point rows, 72% width cap) and the popup scroll need eyes on the
+   device.
+4. Settings are still centered dialogs on a phone, not full-screen pages.
+5. Channel and voice rows no longer sense drag on touch, so scrolling always wins; drag
+   reordering is desktop-only until a long-press reorder (or a menu action) is added.

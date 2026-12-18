@@ -6,7 +6,10 @@ license.workspace = true
 description = "Denial's keyboard inset and self-managed-inset Wayland protocols"
 
 # Deliberately not `[lints] workspace = true`: this crate is the one place that
-# talks to libwayland's C API, and the workspace forbids `unsafe`.
+# talks to libwayland's C API, and the workspace forbids `unsafe`. An empty table
+# says that on purpose.
+[lints]
+
 [dependencies]
 
 [lib]

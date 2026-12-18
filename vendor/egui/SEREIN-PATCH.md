@@ -278,4 +278,4 @@ series above is generated from upstream PRs.
 
 | Crate | Change |
 | --- | --- |
-| `egui` | `Options::touch_layout`. When set, `DragScroll::OnTouch` scrolls on drag even if egui never saw a touch event, `Label` does not start a text selection on drag, and `Popup` content taller than the screen gets its own scroll area instead of running off the bottom. Serein sets it from `ui::mobile` so a phone behaves like a phone even when the compositor delivers a finger as a pointer. |
+| `egui` | `Options::touch_layout` and `Options::bottom_inset`. `touch_layout`: when set, `DragScroll::OnTouch` scrolls on drag even if egui never saw a touch event, `Label` does not start a text selection on drag, a still primary press becomes the long-touch secondary click (a repaint is scheduled at `max_click_duration`), and `Popup` content taller than the screen gets its own scroll area instead of running off the bottom. `bottom_inset` is a strip (the on-screen keyboard) that popup placement and the popup height cap keep clear of. Serein sets both from `ui::mobile` and the desktop app, so a phone behaves like a phone even when the compositor delivers a finger as a pointer. |

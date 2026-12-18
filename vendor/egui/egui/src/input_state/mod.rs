@@ -680,7 +680,7 @@ impl InputState {
     /// NOTE: It's important to call this immediately after [`Self::begin_pass`] since calls to
     /// [`Self::consume_key`] will remove events from the vec, meaning those key presses wouldn't
     /// cause a repaint.
-    pub(crate) fn wants_repaint_after(&self) -> Option<Duration> {
+    pub(crate) fn wants_repaint_after(&self, touch_layout: bool) -> Option<Duration> {
         // Pointer motion is the one input that can be asked not to schedule a frame by itself
         // (`RawInput::repaint_on_pointer_move`): it is still delivered on the next frame, but a
         // still view that only sees the pointer move stays still until something else repaints.
@@ -703,7 +703,7 @@ impl InputState {
             return Some(Duration::ZERO);
         }
 
-        if self.any_touches() && !self.pointer.is_decidedly_dragging() {
+        if (self.any_touches() || touch_layout) && !self.pointer.is_decidedly_dragging() {
             // We need to wake up and check for press-and-hold for the context menu.
             if let Some(press_start_time) = self.pointer.press_start_time {
                 let press_duration = self.time - press_start_time;
@@ -954,8 +954,8 @@ impl InputState {
     /// to trigger a secondary click (context menu).
     ///
     /// Returns `true` only on one frame.
-    pub(crate) fn is_long_touch(&self) -> bool {
-        self.any_touches() && self.pointer.is_long_press()
+    pub(crate) fn is_long_touch(&self, touch_layout: bool) -> bool {
+        (self.any_touches() || touch_layout) && self.pointer.is_long_press()
     }
 }
 

@@ -3096,6 +3096,22 @@ impl MessagingUi {
 		}
 	}
 
+	/// The search results pane, with the media handles it previews through.
+	fn search_pane(&mut self, ui: &mut egui::Ui, state: &mut State, commands: &mut Vec<Command>) {
+		self.search.pane(
+			ui,
+			state,
+			commands,
+			&mut self.avatars,
+			search::MediaUi {
+				download: &mut self.timeline.download,
+				audio: &mut self.timeline.audio,
+				video: &mut self.timeline.video,
+			},
+			&mut self.profile,
+		);
+	}
+
 	/// Channel sidebar: context header, scrolling list and the account card.
 	fn sidebar(
 		&mut self,
@@ -3820,6 +3836,28 @@ impl MessagingUi {
 		let shortcuts_available = self.shortcuts_available(state);
 		ui.horizontal_centered(|ui| {
 			ui.spacing_mut().item_spacing.x = 8.0;
+			// On a phone an open search owns the header row: a back arrow and the
+			// full-width query field, with none of the channel tools competing
+			// for the width. The results below take the whole body.
+			if self.mobile.form().is_mobile()
+				&& !wide_members
+				&& !selected_voice
+				&& self.search.open
+				&& !self.search.pins()
+			{
+				if icons::button(
+					ui,
+					icons::Icon::ArrowLeft,
+					44.0,
+					&crate::i18n::translate("search-pane-close"),
+				)
+				.clicked()
+				{
+					self.search.toggle(false);
+				}
+				self.search.header_input(ui, state, commands);
+				return;
+			}
 			if self.mobile.form().is_mobile() {
 				self.mobile_menu_button(ui);
 			}
@@ -6951,6 +6989,10 @@ impl MessagingUi {
 				target,
 				seconds,
 			);
+			// Menus and tooltips anchor to widgets and must not open under the
+			// keys; egui keeps floating UI inside the content rect minus this.
+			ui.ctx()
+				.options_mut(|options| options.bottom_inset = keyboard);
 			if keyboard > 0.5 {
 				egui::Panel::bottom("mobile-keyboard")
 					.exact_size(keyboard)
@@ -7170,15 +7212,25 @@ impl MessagingUi {
 		self.search.extension_actions = self.extensions.message_actions();
 		let search_open =
 			self.search.results_visible(state) && state.selected.is_some() && !selected_voice;
+		// A phone has no room for the conversation and a results column side by side:
+		// while search is open the results take the whole body, whether or not a
+		// query has been submitted yet. Landscape and tablets keep the column.
+		let phone_search = self.search.open
+			&& !self.search.pins()
+			&& self.mobile.form().is_mobile()
+			&& !wide_members
+			&& state.selected.is_some()
+			&& !selected_voice;
 		let show_members = !selected_voice
 			&& !search_open
+			&& !phone_search
 			&& state.selected.is_some()
 			&& if wide_members {
 				*self.members_preference(state)
 			} else {
 				self.members_narrow_open
 			};
-		if search_open {
+		if search_open || phone_search {
 			self.channel_header(
 				ui,
 				state,
@@ -7188,6 +7240,8 @@ impl MessagingUi {
 				true,
 				&mut commands,
 			);
+		}
+		if search_open && !phone_search {
 			let width = if wide_members {
 				search::PANE_WIDTH.min(ui.available_width() * 0.45)
 			} else {
@@ -7207,18 +7261,7 @@ impl MessagingUi {
 						.inner_margin(egui::Margin::same(12)),
 				)
 				.show(ui, |ui| {
-					self.search.pane(
-						ui,
-						state,
-						&mut commands,
-						&mut self.avatars,
-						search::MediaUi {
-							download: &mut self.timeline.download,
-							audio: &mut self.timeline.audio,
-							video: &mut self.timeline.video,
-						},
-						&mut self.profile,
-					);
+					self.search_pane(ui, state, &mut commands);
 				});
 		}
 		// A one-to-one DM shows the other person's profile where servers list members.
@@ -7354,6 +7397,19 @@ impl MessagingUi {
 					);
 				}
 				self.startup_warnings_toasted = (state.generation, warnings);
+				if phone_search {
+					// The whole body is the search screen on a phone; the header
+					// above it already carries the query field and the back arrow.
+					egui::Frame::new()
+						.fill(design::section_surface(
+							ui,
+							background.sidebar,
+							design::ImageSection::MemberList,
+						))
+						.inner_margin(egui::Margin::symmetric(10, 8))
+						.show(ui, |ui| self.search_pane(ui, state, &mut commands));
+					return;
+				}
 				if !selected_forum {
 					self.forum.leave();
 				}

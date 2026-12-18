@@ -509,6 +509,17 @@ impl<'a> Popup<'a> {
         AreaState::load(&self.ctx, self.id)?.size
     }
 
+    /// The content rect minus any bottom inset (an on-screen keyboard), so
+    /// floating UI is placed where the user can actually reach it.
+    fn usable_rect(&self) -> Rect {
+        let rect = self.ctx.content_rect();
+        let inset = self.ctx.options(|options| options.bottom_inset).max(0.0);
+        Rect::from_min_max(
+            rect.min,
+            Pos2::new(rect.max.x, (rect.max.y - inset).max(rect.min.y + 1.0)),
+        )
+    }
+
     /// Calculate the best alignment for the popup, based on the last size and screen rect.
     pub fn get_best_align(&self) -> RectAlign {
         let expected_popup_size = self
@@ -532,7 +543,7 @@ impl<'a> Popup<'a> {
                         RectAlign::MENU_ALIGNS.iter().copied(),
                     )),
             ),
-            self.ctx.content_rect(),
+            self.usable_rect(),
             anchor_rect,
             self.gap,
             expected_popup_size,
@@ -668,7 +679,9 @@ impl<'a> Popup<'a> {
                     // a phone. Keep it to a comfortable fraction of the screen.
                     let max = ui.ctx().content_rect().width() * 0.72;
                     ui.set_max_width(max);
-                    let max = (ui.ctx().content_rect().height() - 32.0).max(160.0);
+                    let usable = ui.ctx().content_rect().height()
+                        - ui.ctx().options(|options| options.bottom_inset).max(0.0);
+                    let max = (usable - 32.0).max(160.0);
                     crate::ScrollArea::vertical()
                         .max_height(max)
                         .auto_shrink([false, true])

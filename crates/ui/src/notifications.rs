@@ -437,45 +437,19 @@ impl MessagingUi {
 				if response.clicked() {
 					self.open_home(state, commands);
 				}
-				// On touch the rail is mostly click-sensing tiles, so egui never
-				// starts a background drag and Serein's pointer-tracking scroll
-				// session feels intermittent there. A finger gets a plain scroll
-				// area with egui's drag off; the pointer moves it directly,
-				// anywhere on the panel. Desktop keeps the scroll session.
-				let mut rail_scroll = egui::ScrollArea::vertical()
-					.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
-				if crate::mobile::touch_layout() {
-					rail_scroll = rail_scroll.scroll_source(egui::scroll_area::ScrollSource {
-						drag: egui::scroll_area::DragScroll::Never,
-						..egui::scroll_area::ScrollSource::default()
-					});
-				}
-				let rail_scroll = if crate::mobile::touch_layout() {
-					rail_scroll
-				} else {
-					self.scroll.attach(ui, "guild-list", rail_scroll)
-				};
+				// One scroll path on the rail: egui's own drag scrolling (with its
+				// kinetic fling) and Serein's scroll session for the wheel. On
+				// touch the drag is forced on: a compositor may deliver a finger
+				// as a pointer, and the tiles only sense clicks, so the scroll
+				// area underneath still receives the drag.
+				let rail_scroll = self.scroll.attach(
+					ui,
+					"guild-list",
+					egui::ScrollArea::vertical()
+						.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+						.scroll_source(crate::scroll::source()),
+				);
 				rail_scroll.show(ui, |ui| {
-					if crate::mobile::touch_layout() {
-						// Follow the finger anywhere on the rail, tiles included.
-						let clip = ui.clip_rect();
-						let dy = ui.input(|input| {
-							let moving = input.pointer.primary_down()
-								&& input.pointer.press_origin().is_some_and(|origin| {
-									clip.contains(origin)
-										&& input
-											.pointer
-											.interact_pos()
-											.is_some_and(|now| now.distance(origin) > 5.0)
-								});
-							moving.then(|| input.pointer.delta().y)
-						});
-						if let Some(dy) = dy {
-							// A hand-rolled drag has no gain curve, so it tracked the
-							// finger exactly and felt heavier than the lists that fling.
-							ui.scroll_with_delta(egui::vec2(0.0, dy * 1.4));
-						}
-					}
 					ui.spacing_mut().item_spacing.y = 8.0;
 					// Your own call keeps its conversation on the rail, like Discord's.
 					let call = direct_call(state);

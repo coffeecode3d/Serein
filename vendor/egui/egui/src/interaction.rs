@@ -112,6 +112,7 @@ pub(crate) fn interact(
     hits: &WidgetHits,
     input: &InputState,
     interaction: &mut InteractionState,
+    touch_layout: bool,
 ) -> InteractionSnapshot {
     profiling::function_scope!();
 
@@ -140,7 +141,7 @@ pub(crate) fn interact(
         interaction.potential_drag_id = None;
     }
 
-    if input.is_long_touch() {
+    if input.is_long_touch(touch_layout) {
         // We implement "press-and-hold for context menu" on touch screens here
         if let Some(widget) = interaction
             .potential_click_id

@@ -5775,20 +5775,7 @@ impl TimelineView {
 					// on a phone it means the message actions. This does not depend
 					// on which widget inside the row sensed the press, which is what
 					// `long_touched` does and why it never fired.
-					let touch_menu = crate::mobile::touch_layout()
-						&& ui.input(|input| {
-							let held = input.pointer.any_down()
-								&& !input.pointer.is_decidedly_dragging()
-								&& input
-									.pointer
-									.press_origin()
-									.is_some_and(|pos| rect.contains(pos));
-							let long = input
-								.pointer
-								.press_start_time()
-								.is_some_and(|start| input.time - start > 0.45);
-							held && long
-						});
+					let touch_menu = crate::mobile::long_press(ui.ctx(), rect);
 					let pointer_menu = (touch_menu
 						|| ((ui.rect_contains_pointer(rect) || toolbar_hover)
 							&& !other_toolbar_hover

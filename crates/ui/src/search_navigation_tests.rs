@@ -848,3 +848,30 @@ fn a_selection_belongs_to_the_result_it_was_made_in() {
 		"the selection does not belong to another item"
 	);
 }
+
+/// At phone width the touch toolbar wraps: every chip is on screen instead of
+/// being clipped past the right edge, and each is a thumb-sized target.
+#[test]
+fn result_toolbar_wraps_at_phone_width_on_touch() {
+	let ctx = egui::Context::default();
+	ctx.options_mut(|options| options.touch_layout = true);
+	let mut state = state();
+	let mut view = MessagingUi::default();
+	view.search
+		.open_extension(Id(10), false, Some("needle".into()));
+	state.request_search("needle".into(), None).unwrap();
+	page_with(&mut state, 1, "Synthetic result");
+	let (labels, _) = pane_frame(&ctx, &mut view, &mut state, vec![]);
+	for key in ["search-pane-sort", "search-overlays-filters"] {
+		let text = crate::i18n::translate(key);
+		let (_, rect) = labels
+			.iter()
+			.find(|(label, _)| *label == text)
+			.unwrap_or_else(|| panic!("{key} is drawn"));
+		assert!(
+			rect.right() <= 420.0,
+			"{key} ends at {} on a 420 point screen",
+			rect.right()
+		);
+	}
+}
