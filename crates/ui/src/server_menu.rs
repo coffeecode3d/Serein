@@ -8,12 +8,16 @@ enum Dialog {
 	Invite { guild: Id, channel: Option<Id> },
 	Leave(Id),
 	Notifications(Id),
+	Privacy(Id),
 }
 
 impl Dialog {
 	fn guild(self) -> Id {
 		match self {
-			Self::Invite { guild, .. } | Self::Leave(guild) | Self::Notifications(guild) => guild,
+			Self::Invite { guild, .. }
+			| Self::Leave(guild)
+			| Self::Notifications(guild)
+			| Self::Privacy(guild) => guild,
 		}
 	}
 }
@@ -36,6 +40,7 @@ pub(super) struct ServerMenu {
 	invite_target: Option<InviteTarget>,
 	invite: InviteDialog,
 	notifications: crate::server_notifications::Editor,
+	privacy: crate::server_privacy::Editor,
 }
 
 impl ServerMenu {
@@ -59,6 +64,28 @@ impl ServerMenu {
 			return true;
 		}
 		false
+	}
+	/// The account's DM, request and activity choices for this one server.
+	pub fn privacy_item(&mut self, ui: &mut egui::Ui, state: &mut State, guild: Id) -> bool {
+		if menu_row(
+			ui,
+			icons::Icon::Lock,
+			"server-privacy-title",
+			design::palette(ui).text,
+		)
+		.clicked()
+		{
+			self.open_privacy(state, guild);
+			ui.close();
+			return true;
+		}
+		false
+	}
+	pub fn open_privacy(&mut self, state: &mut State, guild: Id) {
+		state.clear_server_action_result(guild);
+		self.dialog = Some(Dialog::Privacy(guild));
+		self.generation = state.generation;
+		self.privacy = crate::server_privacy::Editor::default();
 	}
 	/// "Show All Channels" and "Browse Channels", once the opt-in settings are known.
 	pub fn channel_list_items(&mut self, ui: &mut egui::Ui, state: &State, guild: Id) {
@@ -224,6 +251,20 @@ impl ServerMenu {
 		}
 		false
 	}
+	/// Copies the server's raw ID, the last row of a server menu.
+	pub fn copy_id_item(&mut self, ui: &mut egui::Ui, guild: Id) {
+		if menu_row(
+			ui,
+			icons::Icon::Copy,
+			&crate::i18n::translate("server-menu-copy-id-item-copy-server-id"),
+			design::palette(ui).text,
+		)
+		.clicked()
+		{
+			ui.ctx().copy_text(guild.to_string());
+			ui.close();
+		}
+	}
 	/// Create invite for `guild`, shown only where the account may create one.
 	pub fn invite_item(&mut self, ui: &mut egui::Ui, state: &mut State, guild: Id) -> bool {
 		let Some(channel) = state.invite_channel(guild) else {
@@ -281,6 +322,7 @@ impl ServerMenu {
 		state: &mut State,
 		guild: Id,
 		title: &str,
+		title_size: f32,
 		on_banner: bool,
 	) -> egui::Response {
 		ui.push_id(("server-menu", guild), |ui| {
@@ -294,6 +336,11 @@ impl ServerMenu {
 			} else {
 				(colors.text_strong, colors.muted, colors.hover)
 			};
+			let name_color = if on_banner || !ui.visuals().dark_mode {
+				muted
+			} else {
+				strong
+			};
 			const INVITE: f32 = 28.0;
 			let invite = self.invite_target(state, guild);
 			let reserved = if invite.is_some() {
@@ -306,7 +353,7 @@ impl ServerMenu {
 				egui::Button::new(()).frame(false),
 			);
 			egui::ContainerAtom::new((
-				design::semibold(ui, title, 15.0),
+				design::semibold(ui, title, title_size).color(name_color),
 				egui::Atom::paint(egui::Vec2::splat(14.0), |ui, args| {
 					icons::paint(ui.painter(), icons::Icon::ChevronDown, args.rect, muted);
 				}),
@@ -314,7 +361,7 @@ impl ServerMenu {
 			.gap(5.0)
 			.align2(egui::Align2::LEFT_CENTER)
 			.wrap_mode(egui::TextWrapMode::Truncate)
-			.fallback_text_color(strong)
+			.fallback_text_color(name_color)
 			.measure(ui, button.rect.size())
 			.paint_at(ui, button.rect);
 			button.widget_info(|| {
@@ -349,6 +396,7 @@ impl ServerMenu {
 					ui.separator();
 					self.settings_item(ui, state, guild);
 					self.notifications_item(ui, state, guild);
+					self.privacy_item(ui, state, guild);
 					self.channel_list_items(ui, state, guild);
 					if ui
 						.add_enabled_ui(available, |ui| {
@@ -371,8 +419,19 @@ impl ServerMenu {
 						self.invite.open();
 						ui.close();
 					}
+					crate::extensions_ui::context_menu_bottom(
+						ui,
+						&[extensions::MenuTarget::Server {
+							guild_id: guild.to_string(),
+						}],
+					);
 					ui.separator();
 					self.leave_item(ui, state, guild);
+					// Leave draws nothing for the owner, whose menu already ends in a separator.
+					if state.leave_server_reason(guild).is_none() {
+						ui.separator();
+					}
+					self.copy_id_item(ui, guild);
 					if !available {
 						ui.small(crate::i18n::translate_if_key(
 							if state.server_action_pending() {
@@ -434,6 +493,7 @@ impl ServerMenu {
 			self.dialog = None;
 			self.invite = InviteDialog::default();
 			self.notifications = crate::server_notifications::Editor::default();
+			self.privacy = crate::server_privacy::Editor::default();
 			return;
 		}
 		let Some(name) = state
@@ -445,6 +505,7 @@ impl ServerMenu {
 			self.dialog = None;
 			self.invite = InviteDialog::default();
 			self.notifications = crate::server_notifications::Editor::default();
+			self.privacy = crate::server_privacy::Editor::default();
 			return;
 		};
 		if let Dialog::Invite { channel, .. } = &mut dialog {
@@ -454,6 +515,13 @@ impl ServerMenu {
 			self.dialog = if close { None } else { Some(dialog) };
 			if close {
 				self.invite = InviteDialog::default();
+			}
+			return;
+		}
+		if let Dialog::Privacy(_) = dialog {
+			if self.privacy.show(ctx, state, guild, &name, commands) {
+				self.dialog = None;
+				self.privacy = crate::server_privacy::Editor::default();
 			}
 			return;
 		}
@@ -589,6 +657,9 @@ mod tests {
 			_ => {}
 		}
 	}
+	thread_local! {
+		static COPIED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+	}
 	fn pointer(pos: Pos2, pressed: bool) -> Vec<Event> {
 		vec![
 			Event::PointerMoved(pos),
@@ -622,6 +693,7 @@ mod tests {
 					state,
 					Id(10),
 					"A long synthetic server name for the narrow sidebar",
+					15.0,
 					false,
 				));
 				menu.show(
@@ -641,6 +713,11 @@ mod tests {
 			assert!(output.platform_output.commands.iter().any(|command| {
 				matches!(command, egui::OutputCommand::CopyText(link) if link == "https://discord.gg/synthetic-invite")
 			}));
+		}
+		for command in &output.platform_output.commands {
+			if let egui::OutputCommand::CopyText(value) = command {
+				COPIED.with_borrow_mut(|copied| copied.push(value.clone()));
+			}
 		}
 		output.drop_without_applying_deltas();
 		(response.unwrap(), text)
@@ -696,7 +773,7 @@ mod tests {
 	#[test]
 	fn server_menu_requires_explicit_invite_and_leave_confirmation() {
 		for (light, width) in [(false, 320.0), (true, 320.0), (false, 960.0), (true, 960.0)] {
-			for action in ["Create invite", "Leave server"] {
+			for action in ["Create invite", "Leave server", "Copy Server ID"] {
 				let ctx = egui::Context::default();
 				design::apply(&ctx);
 				ctx.set_visuals(if light {
@@ -738,6 +815,7 @@ mod tests {
 				}
 				let (_, text) = frame(&ctx, width, &mut menu, &mut state, vec![], &mut commands);
 				assert!(commands.is_empty());
+				COPIED.with_borrow_mut(Vec::clear);
 				let position = text
 					.iter()
 					.find(|(t, _)| t == action)
@@ -755,6 +833,11 @@ mod tests {
 					);
 				}
 				let (_, text) = frame(&ctx, width, &mut menu, &mut state, vec![], &mut commands);
+				if action == "Copy Server ID" {
+					assert!(commands.is_empty());
+					assert_eq!(COPIED.with_borrow_mut(std::mem::take), ["10"]);
+					continue;
+				}
 				assert_eq!(
 					commands.len(),
 					usize::from(action == "Create invite"),

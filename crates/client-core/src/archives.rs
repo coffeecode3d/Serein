@@ -282,6 +282,7 @@ mod tests {
 	fn channel(id: u64, parent: Option<Id>, kind: u8) -> Channel {
 		Channel {
 			user_limit: None,
+			bitrate: None,
 			slowmode: 0,
 			id: Id(id),
 			guild: Some(Id(1)),
@@ -295,6 +296,7 @@ mod tests {
 			member_list_id: None,
 			tags: None,
 			message_count: None,
+			owner: None,
 		}
 	}
 	fn message(id: u64, channel: Id) -> model::Message {
@@ -575,6 +577,7 @@ mod tests {
 							guild: Id(guild),
 							patch: model::ChannelPatch {
 								user_limit: model::Patch::Absent,
+								bitrate: model::Patch::Absent,
 								slowmode: model::Patch::Absent,
 								icon: model::Patch::Absent,
 								id: Id(id),
@@ -585,6 +588,7 @@ mod tests {
 								kind: model::Patch::Absent,
 								message_count: model::Patch::Absent,
 								tags: model::Patch::Absent,
+								owner: model::Patch::Absent,
 							},
 						}
 					} else {

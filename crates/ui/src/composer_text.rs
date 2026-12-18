@@ -9,6 +9,115 @@ use std::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+fn link_paste(
+	draft: &str,
+	range: egui::text::CCursorRange,
+	pasted: &str,
+	char_limit: usize,
+) -> Option<String> {
+	if range.is_empty()
+		|| pasted.len() > char_limit.saturating_mul(4)
+		|| pasted.contains(char::is_whitespace)
+	{
+		return None;
+	}
+	let url = url::Url::parse(pasted).ok()?;
+	if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+		return None;
+	}
+	let [start, end] = range.sorted_cursors().map(|cursor| cursor.index.0);
+	let label: String = draft.chars().skip(start).take(end - start).collect();
+	if label.trim().is_empty() || label.contains(['\n', '\r']) {
+		return None;
+	}
+	let label = label
+		.replace('\\', "\\\\")
+		.replace('[', "\\[")
+		.replace(']', "\\]");
+	let destination = url
+		.as_str()
+		.replace('\\', "\\\\")
+		.replace('&', "\\&")
+		.replace('(', "\\(")
+		.replace(')', "\\)");
+	let link = format!("[{label}]({destination})");
+	(draft.chars().count().saturating_sub(end - start) + link.chars().count() <= char_limit)
+		.then_some(link)
+}
+
+/// Preserve undo and selection behavior by letting egui apply the rewritten paste as one edit.
+pub(super) fn paste_link_on_selection(
+	ctx: &egui::Context,
+	id: egui::Id,
+	draft: &str,
+	char_limit: usize,
+) {
+	if !ctx.memory(|memory| memory.has_focus(id))
+		|| !ctx.input(|input| {
+			input
+				.events
+				.iter()
+				.any(|event| matches!(event, egui::Event::Paste(_)))
+		}) {
+		return;
+	}
+	if let Some(range) =
+		egui::TextEdit::load_state(ctx, id).and_then(|state| state.cursor.char_range())
+	{
+		ctx.input_mut(|input| {
+			// An earlier edit or selection change would invalidate the stored cursor range.
+			if let Some(egui::Event::Paste(text)) = input.events.iter_mut().find(|event| {
+				!matches!(
+					event,
+					egui::Event::Copy
+						| egui::Event::PointerMoved(_)
+						| egui::Event::PointerGone
+						| egui::Event::Key { pressed: false, .. }
+				)
+			}) && let Some(link) = link_paste(draft, range, text, char_limit)
+			{
+				*text = link;
+			}
+		});
+	}
+}
+
+/// Takes a middle-click paste that the composer owns and `TextEdit` would cut at `char_limit`,
+/// so the caller can handle it like Ctrl+V. Text that fits stays for the edit to insert where
+/// the click landed; CRLF is normalized to LF either way, so CRs do not eat the limit.
+pub(super) fn take_oversized_middle_paste(
+	ctx: &egui::Context,
+	id: egui::Id,
+	draft: &str,
+	char_limit: usize,
+	attach_oversized: bool,
+) -> Option<String> {
+	// The edit takes the paste only when it is the enabled widget under the pointer, so a
+	// popup over the composer keeps it.
+	let response = ctx.read_response(id)?;
+	if !(response.enabled() && response.contains_pointer()) {
+		return None;
+	}
+	let room = char_limit.saturating_sub(draft.chars().count());
+	ctx.input_mut(|input| {
+		let (index, text) = input
+			.events
+			.iter_mut()
+			.enumerate()
+			.find_map(|(index, event)| match event {
+				egui::Event::MiddleClickPaste { text, .. } => Some((index, text)),
+				_ => None,
+			})?;
+		*text = text.replace("\r\n", "\n");
+		if text.chars().count() <= room || !attach_oversized {
+			return None;
+		}
+		let text = std::mem::take(text);
+		input.events.remove(index);
+		Some(text)
+	})
+}
+
 struct Inline {
 	source: Range<usize>,
 	projected: usize,
@@ -173,7 +282,8 @@ impl Layout {
 			(START
 				.get_or_init(std::time::Instant::now)
 				.elapsed()
-				.as_secs() / 60)
+				.as_secs()
+				/ 60)
 				.hash(&mut key);
 		}
 		for user in users {
@@ -703,11 +813,9 @@ fn shape_line(
 			.first()
 			.map(|section| section.format.clone())
 			.unwrap_or_default();
-		shaped.sections.push(LayoutSection {
-			leading_space: 0.0,
-			byte_range: ByteIndex(0)..ByteIndex(0),
-			format,
-		});
+		shaped
+			.sections
+			.push(LayoutSection::new(ByteIndex(0)..ByteIndex(0), format));
 		directions.push(paragraph.level.is_rtl());
 	} else {
 		let (levels, runs) = bidi.visual_runs(paragraph, line);
@@ -734,11 +842,10 @@ fn shape_line(
 				let from = shaped.text.len();
 				shaped.text.push_str(&text[range.clone()]);
 				// append() merges equal formats and would erase a bidi boundary.
-				shaped.sections.push(LayoutSection {
-					leading_space: 0.0,
-					byte_range: ByteIndex(from)..ByteIndex(shaped.text.len()),
-					format: format.clone(),
-				});
+				shaped.sections.push(LayoutSection::new(
+					ByteIndex(from)..ByteIndex(shaped.text.len()),
+					format.clone(),
+				));
 				directions.push(rtl);
 				pieces.push((range, from, rtl));
 			}
@@ -852,6 +959,25 @@ impl Layout {
 				.cache
 				.as_ref()
 				.is_some_and(|(_, galley)| galley.job.text == text)
+	}
+
+	/// The bottom-left screen point of the displayed visual-order caret, for anchoring a
+	/// keyboard-opened menu. `None` unless a visual-order draft currently owns the layout.
+	pub fn bidi_caret_anchor(
+		&self,
+		output: &egui::text_edit::TextEditOutput,
+	) -> Option<egui::Pos2> {
+		let bidi = self.bidi.as_ref()?;
+		if self
+			.cache
+			.as_ref()
+			.is_none_or(|(_, galley)| galley.job.text != output.galley.job.text)
+		{
+			return None;
+		}
+		let range = output.cursor_range?;
+		let (row, x) = bidi.caret(range.primary.index.0)?;
+		Some(egui::pos2(x, row.bottom()) + output.galley_pos.to_vec2())
 	}
 
 	/// Map the pointer to logical characters for a right-to-left draft. egui hit-tests its
@@ -968,6 +1094,76 @@ impl Layout {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn link_paste_escapes_reversed_unicode_selection_and_honors_limits() {
+		let draft = "xé[好]\\y";
+		let range = egui::text::CCursorRange::two(CCursor::new(6), CCursor::new(1));
+		let url = "https://example.com/(a)?q=&amp;";
+		let link = r"[é\[好\]\\](https://example.com/\(a\)?q=\&amp;)";
+		let limit = link.chars().count() + 2;
+		assert_eq!(link_paste(draft, range, url, limit).as_deref(), Some(link));
+		assert_eq!(link_paste(draft, range, url, limit - 1), None);
+		for invalid in [
+			"https://",
+			"javascript:alert(1)",
+			"https://example.com/ two",
+		] {
+			assert_eq!(link_paste(draft, range, invalid, limit), None);
+		}
+	}
+
+	#[test]
+	fn link_paste_respects_earlier_selection_events_and_undo() {
+		let ctx = egui::Context::default();
+		let id = egui::Id::unique("paste-link-test");
+		let mut draft = "first second".to_owned();
+		let mut frame = |time, events, select| {
+			if select {
+				ctx.memory_mut(|memory| memory.request_focus(id));
+				let mut state = egui::TextEdit::load_state(&ctx, id).unwrap_or_default();
+				state
+					.cursor
+					.set_char_range(Some(egui::text::CCursorRange::two(
+						CCursor::new(0),
+						CCursor::new(5),
+					)));
+				state.store(&ctx, id);
+			}
+			ctx.run_ui(
+				egui::RawInput {
+					time: Some(time),
+					events,
+					..Default::default()
+				},
+				|ui| {
+					paste_link_on_selection(&ctx, id, &draft, 100);
+					egui::TextEdit::multiline(&mut draft).id(id).show(ui);
+				},
+			)
+			.drop_without_applying_deltas();
+			draft.clone()
+		};
+		let shortcut = |key| egui::Event::Key {
+			key,
+			physical_key: None,
+			pressed: true,
+			repeat: false,
+			modifiers: egui::Modifiers::COMMAND,
+		};
+		let url = "https://example.com/";
+		let paste = || egui::Event::Paste(url.to_owned());
+		frame(0.0, vec![], true);
+		assert_eq!(
+			frame(1.0, vec![paste()], false),
+			"[first](https://example.com/) second"
+		);
+		assert_eq!(
+			frame(2.0, vec![shortcut(egui::Key::Z)], false),
+			"first second"
+		);
+		assert_eq!(frame(3.0, vec![shortcut(egui::Key::A), paste()], true), url);
+	}
 
 	fn users() -> Vec<User> {
 		vec![User {

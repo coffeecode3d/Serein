@@ -298,6 +298,59 @@ impl MessagingUi {
 
 	/// Draws the server rail: the Home button with its request badge, direct conversations with
 	/// unread messages, and servers and folders with their badges.
+	/// Leaves the open server for direct messages, as the rail's home tile does.
+	pub(super) fn open_home(&mut self, state: &mut State, commands: &mut Vec<Command>) {
+		self.guild = None;
+		if let Some(command) = state.open_messages() {
+			commands.push(command);
+		}
+		self.search.open = false;
+	}
+
+	/// The home tile beside the server name while the rail is hidden. Its right-click menu
+	/// marks everything read, like the tile's.
+	pub(super) fn home_button(
+		&mut self,
+		ui: &mut egui::Ui,
+		state: &mut State,
+		commands: &mut Vec<Command>,
+		on_banner: bool,
+	) {
+		let colors = design::palette(ui);
+		let (rect, response) =
+			ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::click());
+		let lit = response.hovered() || response.has_focus();
+		if lit {
+			let fill = if on_banner {
+				egui::Color32::from_black_alpha(96)
+			} else {
+				colors.hover
+			};
+			ui.painter().rect_filled(rect, 6.0, fill);
+		}
+		let color = match (on_banner, lit) {
+			(true, _) => egui::Color32::WHITE,
+			(false, true) => colors.text_strong,
+			(false, false) => colors.muted,
+		};
+		crate::icons::paint(
+			ui.painter(),
+			crate::icons::Icon::Serein,
+			egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0)),
+			color,
+		);
+		let label = crate::i18n::translate("direct-messages");
+		response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+		let response = response.on_hover_text(&label);
+		response.context_menu(|ui| {
+			ui.set_width(232.0);
+			self.server_menu.all_read_item(ui, state);
+		});
+		if response.clicked() {
+			self.open_home(state, commands);
+		}
+	}
+
 	pub(super) fn notification_rail(
 		&mut self,
 		ui: &mut egui::Ui,
@@ -321,7 +374,11 @@ impl MessagingUi {
 					.inner_margin(egui::Margin {
 						left: RAIL_MARGIN,
 						right: RAIL_MARGIN,
-						top: 4,
+						top: if self.shows_title_bar() {
+							4
+						} else {
+							RAIL_MARGIN
+						},
 						bottom: 8,
 					}),
 			)
@@ -378,24 +435,13 @@ impl MessagingUi {
 					self.server_menu.all_read_item(ui, state);
 				});
 				if response.clicked() {
-					self.guild = None;
-					if let Some(command) = state.open_messages() {
-						commands.push(command);
-					}
-					self.search.open = false;
+					self.open_home(state, commands);
 				}
-				// Serein's own scroll session tracks the pointer frame by frame for
-				// wheel and momentum handling, and on touch it swallows the drag so
-				// the rail only scrolled about one attempt in ten. A finger gets the
-				// plain scroll area, which is what makes the channel list behave.
-				// Nothing custom: the channel list scrolls because it is a plain
-				// scroll area above click-sensing rows, and the rail is the same
-				// shape. Serein's scroll session and a hand-rolled delta both fought
-				// egui here, which is what made the rail intermittent and reversed.
-				// egui only starts a background drag where no widget claimed the
-				// press, and the rail is mostly tiles, so a finger had to find the
-				// gaps between servers. One path instead: egui's drag is off on
-				// touch and the rail is moved by the pointer, anywhere on it.
+				// On touch the rail is mostly click-sensing tiles, so egui never
+				// starts a background drag and Serein's pointer-tracking scroll
+				// session feels intermittent there. A finger gets a plain scroll
+				// area with egui's drag off; the pointer moves it directly,
+				// anywhere on the panel. Desktop keeps the scroll session.
 				let mut rail_scroll = egui::ScrollArea::vertical()
 					.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
 				if crate::mobile::touch_layout() {
@@ -439,6 +485,18 @@ impl MessagingUi {
 							continue;
 						};
 						let in_call = Some(channel.id) == call;
+						// The conversation read at its live edge in a focused window is
+						// acknowledged this frame. Listing it until that ACK returns would
+						// flash its avatar on every incoming message. An open settings
+						// dialog disables this `ui` and the timeline's, which stops that read.
+						if !in_call
+							&& Some(channel.id) == state.selected
+							&& ui.is_enabled()
+							&& ui.input(|i| i.focused)
+							&& self.timeline.reads_arrivals(channel.id)
+						{
+							continue;
+						}
 						let response = if channel.kind == 3 {
 							self.avatars
 								.show_group_rail(ui, channel, RAIL_AVATAR, state.demo)
@@ -576,6 +634,65 @@ mod tests {
 		assert_eq!(view.guild, None);
 		assert_eq!(state.selected, None);
 		assert!(!view.search.open);
+	}
+
+	/// The open DM is acknowledged while read at its live edge, so it never flashes on the
+	/// rail while that acknowledgement is in flight (#1200).
+	#[test]
+	fn rail_omits_the_direct_conversation_read_at_its_live_edge() {
+		let mut state = test_support::notification_demo_state();
+		state.selected = Some(Id(22));
+		let name = state.channel(Id(22)).unwrap().name.clone();
+		let ctx = egui::Context::default();
+		ctx.enable_accesskit();
+		let mut view = MessagingUi::default();
+		// `enabled: false` draws the rail as an open settings dialog leaves it.
+		let listed = |view: &mut MessagingUi, state: &mut State, focused: bool, enabled: bool| {
+			let output = ctx.run_ui(
+				egui::RawInput {
+					screen_rect: Some(egui::Rect::from_min_size(
+						egui::Pos2::ZERO,
+						egui::vec2(800.0, 700.0),
+					)),
+					focused,
+					..Default::default()
+				},
+				|ui| {
+					if !enabled {
+						ui.disable();
+					}
+					view.notification_rail(ui, state, &mut vec![]);
+				},
+			);
+			let listed = output
+				.platform_output
+				.accesskit_update
+				.iter()
+				.flat_map(|update| update.nodes.iter())
+				.filter_map(|(_, node)| node.label())
+				.any(|label| label.contains(&name));
+			output.drop_without_applying_deltas();
+			listed
+		};
+		assert!(
+			listed(&mut view, &mut state, true, true),
+			"scrolled away from the latest message, the unread DM stays listed"
+		);
+		view.timeline.read_at_live_edge(Id(22), false);
+		assert!(!listed(&mut view, &mut state, true, true));
+		assert!(
+			listed(&mut view, &mut state, false, true),
+			"an unfocused window does not acknowledge, so the DM stays listed"
+		);
+		assert!(
+			listed(&mut view, &mut state, true, false),
+			"an open settings dialog stops the read, so the DM stays listed"
+		);
+		view.timeline.read_at_live_edge(Id(22), true);
+		assert!(
+			listed(&mut view, &mut state, true, true),
+			"a held read keeps its unread section, so the DM stays listed"
+		);
 	}
 
 	/// Checks that the hidden-request-counts tweak removes the request count from the Home
@@ -730,6 +847,7 @@ mod tests {
 			&mut state,
 			Event::ChannelCreated(model::Channel {
 				user_limit: None,
+				bitrate: None,
 				slowmode: 0,
 				id: Id(44),
 				guild: None,
@@ -743,6 +861,7 @@ mod tests {
 				member_list_id: None,
 				tags: None,
 				message_count: None,
+				owner: None,
 			}),
 		);
 		apply(
@@ -760,6 +879,7 @@ mod tests {
 			&mut state,
 			Event::ChannelCreated(model::Channel {
 				user_limit: None,
+				bitrate: None,
 				slowmode: 0,
 				id: Id(45),
 				guild: None,
@@ -773,6 +893,7 @@ mod tests {
 				member_list_id: None,
 				tags: None,
 				message_count: None,
+				owner: None,
 			}),
 		);
 		apply(

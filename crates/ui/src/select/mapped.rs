@@ -202,7 +202,8 @@ impl Selection {
 			}
 		}
 		if self.dragging
-			&& down && response.rect.contains(pointer.unwrap_or(Pos2::ZERO))
+			&& down
+			&& response.rect.contains(pointer.unwrap_or(Pos2::ZERO))
 			&& let Some(pos) = pointer
 		{
 			if is_mapped {
@@ -321,7 +322,8 @@ impl Selection {
 			} else {
 				self.observed.reserve_exact(1);
 				if self.observed_bytes
-					+ bytes + self.observed.capacity() * std::mem::size_of::<Observed>()
+					+ bytes
+					+ self.observed.capacity() * std::mem::size_of::<Observed>()
 					> COPY_BYTES
 				{
 					self.overflow = true;

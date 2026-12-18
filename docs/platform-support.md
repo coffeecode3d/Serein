@@ -36,7 +36,7 @@ Native restart/resize behavior on Niri and other Linux desktops remains unverifi
 
 ## Build and runtime support
 
-Target platforms are Windows, macOS and Linux. **macOS arm64, Windows x64 and Linux x64 have local build evidence.** The release workflow also targets Windows arm64 and Ubuntu 26.04 ARM64 on native GitHub Actions runners; build and runtime validation remain pending. macOS has native visual checks; Windows has offline tests and a process/window startup smoke check only. Minimum OS versions, other architectures, real screen-reader support and native login-method support are not certified.
+Target platforms are Windows, macOS and Linux. **macOS arm64, Windows x64 and Linux x64 have local build evidence.** The release workflow also targets Windows arm64, Ubuntu 26.04 ARM64 and macOS x64 (`macos-26-intel`) on native GitHub Actions runners; build and runtime validation remain pending. macOS has native visual checks; Windows has offline tests and a process/window startup smoke check only. Minimum OS versions, other architectures, real screen-reader support and native login-method support are not certified.
 
 Windows defaults to DirectX 12 to avoid reported startup access violations in Intel's
 Vulkan driver (`igvk64.dll`). The existing `WGPU_BACKEND` environment override remains
@@ -116,7 +116,7 @@ requests are honored; native X11/Wayland verification of this toggle remains pen
 
 | Platform | Build/runtime requirements | Status |
 |---|---|---|
-| macOS | Rust 1.99.1, Xcode command-line tools, CMake; Metal/wgpu, system WKWebView, Keychain | Local arm64 build and native synthetic window tested on macOS 27.0 beta, Apple M1 Pro / 16 GiB |
+| macOS | Rust 1.100.1, Xcode command-line tools, CMake; Metal/wgpu, system WKWebView, Keychain | Local arm64 build and native synthetic window tested on macOS 27.0 beta, Apple M1 Pro / 16 GiB |
 | Windows | Rust MSVC toolchain, Visual Studio C++ build tools, CMake, Git, LLVM (libclang), NASM on x64, system graphics drivers, WebView2 Runtime 101+ (current supported runtime recommended), Credential Manager | Local x64 checks and unsigned release packaging on Windows 11 build 26200; synthetic process/window startup passed. Visual interaction, InPrivate behavior, IME and accessibility unverified |
 | Linux | Rust, C/C++ compiler, CMake, Git, libclang, binutils, pkg-config, GTK >=4.10, WebKitGTK 6.0, fontconfig, libxkbcommon, X11/Wayland development packages, Vulkan-compatible GPU/driver, Secret Service session bus/keyring | Ubuntu 26.04 x64 / WSL2 text and voice releases and Debian package smoke passed; X11/Wayland rendering and login window unverified |
 
@@ -143,6 +143,17 @@ the initial fast local pass.
 Windows/Linux local staging artifacts remain unsigned. These are not certified installers. Use `ditto -c -k --keepParent dist/Serein.app dist/Serein-macos.zip` on macOS; normal archive tools may package Windows staging output. Do not modify bundle resources after sealing; rerun packaging when source documentation changes. Linux additionally supports `--format rpm`, `--format arch` and `--format dir`; release jobs target Ubuntu 26.04 (x86_64 and ARM64), Fedora 43/44, openSUSE Tumbleweed and Arch independently. Fedora 43 packaging was added in a local fast pass; its build and installation remain unverified until Linux CI and desktop validation. [Flatpak](../packaging/flatpak/README.md) builds offline against GNOME SDK 51 with the pinned Rust compiler and locked vendored sources. Its sandbox currently excludes direct V4L2 camera access, and host game IPC needs the documented socket link; desktop login/keyring/audio still need Linux runtime validation. [Signed repository preparation](../packaging/repositories/README.md) supports apt, dnf/zypper and pacman, but requires configured signing credentials and an HTTPS host; preparing artifacts does not publish repositories. Windows installer/signing and release reproducibility remain open work.
 
 The webview lives only during login: WKWebView on macOS, WebView2 on Windows, GTK/WebKitGTK on Linux. Linux uses a separate GTK authentication window and pumps it only while login is active. Voice is built in. Audio devices open only for explicit playback, device testing, or a call reaching required encrypted readiness. Popup-dependent authentication and third-party embedded challenges may not work; do not claim all Discord login methods without live tests.
+
+## Linux notifications
+
+Linux alerts send `desktop-entry=cz.viceverse.serein` to the notification service.
+The packaged launcher declares `X-GNOME-UsesNotifications=true`, which lets KDE
+list Serein in System Settings > Notifications before its first alert. The same
+launcher is used by native packages, AppImage, Flatpak and Nix.
+
+Message delivery still depends on Serein's notification preferences, Discord
+status and channel settings. A local test notification accepted by Plasma does
+not verify delivery of incoming Discord messages.
 
 ## Linux system appearance
 
@@ -242,13 +253,14 @@ verification on the affected system.
 
 `cargo xtask package` stages the standard release including voice under `dist` (`dist/Serein.app` on macOS). The macOS bundle includes its microphone-use description; actual microphone permission, capture/playback, device switching and sleep/resume have not been exercised. Windows x64 voice release packaging and synthetic protocol/audio tests pass; physical audio and live calls remain unverified on Windows. Linux x64 text/voice release builds and Debian package smoke passed on Ubuntu 26.04 under WSL2; native Linux desktop/audio runtime remains unverified. CMake is a source-build dependency, not a runtime voice service.
 
-Device choices, voice keybinds and the owner's mute/deafen intent are device-local. Mute and deafen can be changed while idle, survive restart and apply to the first voice-state packet when the next call is joined. Voice bindings with a modifier use native global registration on supported Windows/macOS/Linux X11 setups and the desktop GlobalShortcuts portal on Wayland. Like Discord, single keys (V by default for Push to Talk), numpad keys and mouse buttons are not registered: on Windows, macOS and X11 a background thread reads the physical key state every 10 ms during a call (30 ms otherwise), so the key still reaches the focused app. It runs only while such a binding exists, watches keyboard keys only while another app is focused, and watches Push to Talk only in push-to-talk mode. Voice actions can also use a lone Left or Right Ctrl, Shift or Alt (Option on macOS); the same thread watches it even while Serein is focused, because focused shortcuts never match a modifier on its own, so it needs global keybinds enabled and is unavailable on Wayland (unverified on macOS and X11 hardware). On Windows the Left Ctrl that AltGr reports is ignored. macOS asks for Input Monitoring when a push-to-talk call starts, as Discord does (unverified on hardware). On Wayland, single keys stay focused-only. Known limits: on macOS a watched letter is the key at its US position, so it differs from what a non-US layout types there; a modified keypad digit registers as the top-row digit; Windows reading keys while an elevated app is focused is unverified. Missing/denied portal access and unavailable/conflicting registrations fall back to focused input. Use headphones because there is no acoustic echo cancellation. No signing, desktop integration, physical audio or live-compatibility claim follows from compilation alone.
+Device choices, voice keybinds and the owner's mute/deafen intent are device-local. Mute and deafen can be changed while idle, survive restart and apply to the first voice-state packet when the next call is joined. Voice bindings with a modifier use native global registration on supported Windows/macOS/Linux X11 setups and the desktop GlobalShortcuts portal on Wayland. The default Toggle Mute and Toggle Deafen chords are the exception: as in Discord they work only while Serein is focused, until the user rebinds them or adds a custom binding for the action. Like Discord, single keys (V by default for Push to Talk), numpad keys and mouse buttons are not registered: on Windows, macOS and X11 a background thread reads the physical key state every 10 ms during a call (30 ms otherwise), so the key still reaches the focused app. It runs only while such a binding exists. It starts keyboard holds only while another app is focused, but a hold keeps transmitting across Alt+Tab in either direction until its key or one of its own modifiers is released. Extra modifiers pressed over a hold do not end it, unless they complete a more specific chord of the other hold action on the same key. A polled chord then takes the hold over at once while another app is focused. A natively registered one only ends the polled hold; on Windows its own action starts only on a new press of the key (unverified on X11 and macOS, where key repeat may start it sooner). Toggles and other chords of the same action never end a hold. A keyboard key held while a Serein text field has focus is typing, not a hold, until it is released: leaving the field with it still down, by a click or by Alt+Tab, needs a new press to hold. Mouse buttons and lone side modifiers keep holding there. It watches Push to Talk only in push-to-talk mode. Voice actions can also use a lone Left or Right Ctrl, Shift or Alt (Option on macOS); the same thread watches it even while Serein is focused, because focused shortcuts never match a modifier on its own, so it needs global keybinds enabled and is unavailable on Wayland (unverified on X11 hardware). On Windows the Left Ctrl that AltGr reports is ignored. macOS reports a right-side modifier under its left key code, so sides come from the device modifier flags instead; Right Shift and Right Option fire on a built-in MacBook keyboard, which has no Right Control. macOS asks for Input Monitoring when a push-to-talk call starts, as Discord does (unverified on hardware). On Wayland, single keys stay focused-only. Known limits: on macOS a watched letter is the key at its US position, so it differs from what a non-US layout types there; a modified keypad digit registers as the top-row digit; Windows reading keys while an elevated app is focused is unverified. Missing/denied portal access and unavailable/conflicting registrations fall back to focused input. Use headphones because there is no acoustic echo cancellation. No signing, desktop integration, physical audio or live-compatibility claim follows from compilation alone.
 
 Wayland shortcut requests use the [XDG shortcut specification](https://specifications.freedesktop.org/shortcuts/latest/)
 and XKB keysyms (for example `CTRL+SHIFT+m`, `CTRL+1`, and `CTRL+Down`),
 rather than physical key-code names such as `KeyM` or `Digit1`. To check a portal
-registration without joining voice, enable global keybinds, approve the desktop
-dialog, move focus to another application and use Toggle Mute/Toggle Deafen.
+registration without joining voice, enable global keybinds, add a custom Toggle
+Mute or Toggle Deafen binding (the default ones are focused-only), approve the
+desktop dialog, move focus to another application and use that binding.
 The mute/deafen intent should change when returning to Serein. Flatpak needs a host
 portal backend implementing GlobalShortcuts; the encoding regression test does not
 verify compositor approval or delivery on a particular desktop. Outside Flatpak, Serein
@@ -302,14 +314,19 @@ loading and synthetic checks do not establish live Discord challenge acceptance.
 
 ## Persistent tray icon and close behavior (October 2, 2026)
 
-Serein keeps its native tray/menu-bar icon while running, independently of the
+On Windows and Linux, Serein keeps its tray icon while running, independently of the
 on-by-default minimize-to-tray preference. The preference controls window Close:
 when enabled and registration is available, Close hides the window; otherwise
 Close follows ordinary exit checks. Turning the preference off or losing the
 tray host restores a hidden window. Normal taskbar/Dock minimizing is unchanged.
-On native Wayland under niri or Sway, which have no minimize and no hiding IPC Serein uses,
-Close exits through the same checks instead and the custom title bar has no Minimize button
-(user-reported on niri; no niri or Sway session has verified the fix).
+On native Wayland under Sway, which has no minimize and no hiding IPC Serein uses, Close
+exits through the same checks instead and the custom title bar has no Minimize button. niri
+has no minimize either, so the button stays hidden there, but Close parks the window on the
+empty bottom workspace of its output through niri's IPC socket and Show moves it back to
+the focused workspace. That workspace is an ordinary one: the window shows in workspace
+indicators and can be reached by switching to it, after which it counts as visible again
+and Close parks it once more (single-output niri 26.04 checked by the contributor; multiple
+outputs and a full tray round trip in a release build are unverified).
 Show restores the window, and Quit follows the existing unsaved-work and download
 checks.
 
@@ -328,17 +345,32 @@ The user-run Windows x64 synthetic regression reproduced the maximization failur
 before this fix and passed after it. Full-application visual validation remains pending.
 
 Windows voice state changes the icon and tooltip for speaking, muted and deafened
-states. Fixed-size icons are created once and destroyed with the registration;
+states. The idle (unmuted) tray mark follows Windows' taskbar mode (`SystemUsesLightTheme`)
+independently of Serein's UI theme, updating live on `WM_SETTINGCHANGE` (`ImmersiveColorSet`)
+and `WM_THEMECHANGED`; dark/missing values keep the light mark and light taskbars switch to a
+dark mark. Fixed-size icons are created once and destroyed with the registration;
 failed updates are retried on the next logic tick. Explorer recovery restores the
 current icon and tooltip. Voice and tray updates run once in background-capable
 logic, with a 50 ms repaint request while a call is active. No audio device opens
 merely to update the icon. Windows shell behavior remains unverified in this macOS
 repair session; synthetic update-state tests do not prove native shell behavior.
 
-macOS retains its 18-point template Serein menu-bar mark and Show/Quit actions.
+On macOS, turning off “Keep Serein in the menu bar” removes the status item
+immediately, including during calls. Turning it back on restores the icon and
+its menu. Closing the window keeps Serein running in either case. Click its
+Dock icon to reopen the window or use Command-Q to quit.
+
+To check on macOS, run `cargo run --locked --features demo -- --demo --demo-settings=general`.
+Turn the switch off, close the window, and reopen it from the Dock. Verify the
+icon stays absent throughout, then turn the switch on and check that exactly
+one icon appears.
+
 Linux uses ksni StatusNotifierItem with Show, Minimize and Quit. A StatusNotifier
-host is required. Registration failures remain visible independently of the Close
-preference; toggling that preference retries registration while healthy icons stay
+host is required. Packaged runs advertise a symbolic icon that GNOME and Plasma
+recolor for the panel; unpackaged or pixmap-only trays tint the fallback pixmap
+from the desktop color-scheme preference (`SystemTheme`). Registration failures
+remain visible independently of the Close preference; toggling that preference
+retries registration while healthy icons stay
 registered. Demo setting changes are session-only.
 
 **Hyprland / native Wayland:** winit cannot hide, unhide, focus or unminimize a native
@@ -452,7 +484,12 @@ OpenH264. Flatpak needs compatible plugins/GPU access inside its runtime; no ext
 permission or host socket access is added. Native Linux validation remains pending.
 
 Niri portal capture normalizes frame timestamps at arrival before frame-rate filtering,
-including on Niri 26.04 where presentation timestamps remain constant. This preserves
+including on Niri 26.04 where presentation timestamps remain constant. Niri 26.04's
+portal-gnome screencast also offers only DMA-BUF (BGRA or BGRx) with a mandatory modifier
+and a variable framerate, so the capture pipeline offers no fixed framerate upstream,
+tries the detected GPU's importer first, and falls back to an OpenGL-import software mode
+for DMA-BUF-only streams; using `xdg-desktop-portal-wlr` as the backend is the known
+workaround until native capture against that producer is verified. This preserves
 the existing VA-API/NVENC/OpenH264 selection and bounded buffers. Other desktops and
 native X11 retain their existing timestamp handling. The offline `linux_screen --niri-timestamps` regression is synthetic; native capture and Discord delivery remain
 unverified. See [the screen-sharing checks](voice.md) for build/run commands.
@@ -464,10 +501,16 @@ it does not require `vaapipostproc`. Check availability with
 `va` plugin alone does not provide this legacy element. Driver compatibility still
 requires an actual encode test; `vainfo` only advertises capabilities.
 
-Native X11 sessions can instead explicitly select “Entire X11 desktop · all monitors ·
-no portal”. This uses `ximagesrc` from GStreamer Good, already a native package
-dependency, and shares the whole desktop. No direct capture starts after a failed or
+Native X11 sessions can instead pick a single monitor, listed from XRandR, or all
+monitors together. This uses `ximagesrc` from GStreamer Good, already a native package
+dependency, cropped to the chosen monitor. Without XRandR only “Entire X11 desktop ·
+all monitors · no portal” is offered. No direct capture starts after a failed or
 cancelled portal request. X11 capture and live delivery remain unverified.
+The GNOME 51 Flatpak runtime ships GStreamer Good without `ximagesrc`, so the Flatpak
+builds only that element from the matching gst-plugins-good release into
+`/app/lib/gstreamer-1.0`. This matters on KDE Plasma X11, where the KDE portal
+backend offers no ScreenCast and the direct source is the only working path. Keep the
+pinned release in step with the runtime's GStreamer minor version when it changes.
 
 Optional Linux stream audio uses native `libpulse` per-application monitoring on
 PulseAudio or PipeWire's PulseAudio server. Source builds need the libpulse development
@@ -497,7 +540,7 @@ last ui pass's shapes without running the ui again (wgpu renderer; unverified on
 until input, a state change or a visible seek bar asks for a pass. Stream and camera pictures
 are still copied on every platform.
 
-Codec profiles, hardware capabilities, the 100 MiB encoded attachment limit and the two-hour
+Codec profiles, hardware capabilities, the 1 GiB encoded attachment limit and the two-hour
 duration limit still apply. Supporting a source does not promise native-resolution rendering
 or a particular frame rate. Live screen sharing has its separate existing limits.
 
@@ -506,8 +549,8 @@ or a particular frame rate. Live screen sharing has its separate existing limits
 WebM, MOV and MP4 codecs unavailable in the native inline decoder can use an installed
 FFmpeg from `/opt/homebrew/bin`, `/usr/local/bin`, or `/usr/bin`. Nothing is installed
 automatically. The helper must include H.264 (`libx264`) and AAC encoding; converted
-video plays through the existing native controls. Conversion may take up to two
-minutes before playback and is limited to 100 MiB input/output, the same bounded playback surface and two hours.
+video plays through the existing native controls. Conversion may take up to thirty minutes before playback (two minutes per
+started 100 MiB of staged input) and is limited to 1 GiB input/output, the same bounded playback surface and two hours.
 Native format failures during opening or playback retry conversion once, resuming at
 the last displayed position. A decoder that cannot produce a bounded native picture can also use this
 downscaling path. AAC track timestamps need not use the audio sample rate
@@ -515,6 +558,10 @@ as their timescale. Missing FFmpeg or conversion failures appear in the video ca
 continue to use their installed native codecs. This optional fallback is not bundled
 in release packages; actual codec coverage depends on the local FFmpeg build.
 Windows passes MPEG-4/MOV and WebM/Matroska attachments to Media Foundation, and Linux passes them to GStreamer's `decodebin`; a recognized container can still fail when its video or audio codec is not installed.
+Linux attachment playback skips NVIDIA's `nvcodec` decoders, which outrank `avdec_h264`; several
+inline videos starting together hung the NVIDIA driver and froze the X11 desktop on a GTX 750 Ti
+(driver 580). Attachments use the next ranked decoder, such as libav or VA-API. Live streams and
+camera video keep their existing hardware decoding.
 
 ## HEIC still images
 

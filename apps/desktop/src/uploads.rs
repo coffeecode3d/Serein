@@ -67,8 +67,8 @@ const SHARE_BYTES: usize = 8 * 1024 * 1024;
 const PARKED_CONVERSATIONS: usize = 8;
 /// In-memory bytes (pasted data and thumbnails) all parked selections may keep together.
 const PARKED_BYTES: u64 = 64 * 1024 * 1024;
-const EMOJI_EDGE: u32 = 48;
-const STICKER_EDGE: u32 = 160;
+const EMOJI_EDGE: u32 = 128;
+const STICKER_EDGE: u32 = 320;
 const ARTWORK_FRAMES: usize = 240;
 
 fn apng_delay(delay: image::Delay) -> (u16, u16) {
@@ -120,9 +120,8 @@ fn image_share_source(
 }
 
 async fn download_image_share(url: &str, cancelled: &AtomicBool) -> Result<Vec<u8>, &'static str> {
-	let client = wreq::Client::builder()
+	let client = client_core::fingerprint::client_builder()
 		.https_only(true)
-		.no_proxy()
 		.redirect(wreq::redirect::Policy::none())
 		.timeout(std::time::Duration::from_secs(15))
 		.connect_timeout(std::time::Duration::from_secs(5))
@@ -210,6 +209,7 @@ fn compact_artwork(
 	let resize = |frames: image::Frames<'_>| -> Result<Vec<image::Frame>, &'static str> {
 		let started = std::time::Instant::now();
 		let mut resized = Vec::new();
+		let mut retained_bytes = 0;
 		for (index, frame) in frames.enumerate() {
 			if cancelled.load(Ordering::Acquire)
 				|| index == ARTWORK_FRAMES
@@ -219,9 +219,18 @@ fn compact_artwork(
 			}
 			let frame = frame.map_err(|_| "Could not decode this artwork safely")?;
 			let delay = frame.delay();
-			let pixels = image::DynamicImage::ImageRgba8(frame.into_buffer())
-				.thumbnail(edge, edge)
-				.into_rgba8();
+			let pixels = frame.into_buffer();
+			let pixels = if width.max(height) > edge {
+				image::DynamicImage::ImageRgba8(pixels)
+					.thumbnail(edge, edge)
+					.into_rgba8()
+			} else {
+				pixels
+			};
+			retained_bytes += pixels.as_raw().len() as u64;
+			if retained_bytes > PREVIEW_ALLOC {
+				return Err("Artwork animation is too large to prepare safely");
+			}
 			resized.push(image::Frame::from_parts(pixels, 0, 0, delay));
 		}
 		(!resized.is_empty())
@@ -263,7 +272,7 @@ fn compact_artwork(
 				vec![image::Frame::new(
 					image::DynamicImage::from_decoder(decoder)
 						.map_err(|_| "Could not decode this artwork safely")?
-						.thumbnail(edge, edge)
+						.thumbnail(edge.min(width), edge.min(height))
 						.into_rgba8(),
 				)]
 			};
@@ -324,6 +333,19 @@ fn compact_artwork(
 		return Err("Resized artwork is larger than 8 MiB");
 	}
 	Ok(output)
+}
+/// Ten random lowercase letters and digits for an anonymised file name.
+fn random_stem() -> String {
+	const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+	let mut random = [0u8; 10];
+	if getrandom::fill(&mut random).is_err() {
+		// Without system randomness the name still must not reveal the original.
+		return "attachment".into();
+	}
+	random
+		.iter()
+		.map(|byte| char::from(ALPHABET[usize::from(*byte) % ALPHABET.len()]))
+		.collect()
 }
 fn previewable(filename: &str) -> bool {
 	filename.rsplit_once('.').is_some_and(|(_, extension)| {
@@ -453,6 +475,8 @@ struct ExternalUploading {
 }
 #[derive(Default)]
 pub struct Uploads {
+	/// Rename files to random names as they are attached (`anonymous_upload_names`).
+	pub anonymise_names: bool,
 	external: Option<ExternalUploading>,
 	public_result: Option<Result<String, model::public_upload::Error>>,
 	image_draft: Option<String>,
@@ -846,6 +870,26 @@ impl Uploads {
 		self.start_selection(generation, channel, runtime, context, 0, dialog);
 		Ok(())
 	}
+	pub fn start_choose_single(
+		&mut self,
+		generation: u64,
+		channel: Id,
+		runtime: &tokio::runtime::Handle,
+		context: &egui::Context,
+		parent: Arc<winit::window::Window>,
+	) -> Result<(), &'static str> {
+		if !self.accepting()
+			|| self
+				.choosing
+				.iter()
+				.any(|choosing| choosing.files.load(Ordering::Acquire) == 0)
+		{
+			return Err("Wait for the current attachment operation to finish");
+		}
+		let dialog = platform::save::attachment_source_single(parent);
+		self.start_selection(generation, channel, runtime, context, 0, dialog);
+		Ok(())
+	}
 	pub fn start_drop(
 		&mut self,
 		generation: u64,
@@ -912,7 +956,7 @@ impl Uploads {
 					total += source.size();
 					if total > discord_api::upload::MAX_TOTAL_BYTES {
 						return Err(
-							"Attachments must total at most 500 MB; account limits may be lower",
+							"Attachments must total at most 1 GB; account limits may be lower",
 						);
 					}
 					let thumbnail = preview(&source).await;
@@ -1116,7 +1160,14 @@ impl Uploads {
 			context.request_repaint_after(std::time::Duration::from_millis(100));
 		}
 	}
-	fn push(&mut self, source: Source, preview: Option<egui::ColorImage>) -> u64 {
+	fn push(&mut self, mut source: Source, preview: Option<egui::ColorImage>) -> u64 {
+		// Emoji and sticker artwork names are Serein's own, never the user's.
+		let artwork = ["emoji-", "sticker-"]
+			.iter()
+			.any(|prefix| source.filename().starts_with(prefix));
+		if self.anonymise_names && !artwork {
+			source.anonymise(&random_stem());
+		}
 		let key = self.next_key;
 		self.next_key += 1;
 		self.selected.push(Chosen {
@@ -1141,7 +1192,7 @@ impl Uploads {
 			.sum::<u64>()
 			> discord_api::upload::MAX_TOTAL_BYTES
 		{
-			return Err("Attachments must total at most 500 MB; account limits may be lower");
+			return Err("Attachments must total at most 1 GB; account limits may be lower");
 		}
 		Ok(())
 	}
@@ -1260,6 +1311,16 @@ impl Uploads {
 		Ok(())
 	}
 	/// Names the pending message the upload just begun will send.
+	/// Whether an upload (not picker/preview work) is currently running.
+	pub fn uploading_now(&self) -> bool {
+		self.uploading.is_some()
+	}
+	/// The interaction nonce this upload belongs to, when known.
+	pub fn upload_nonce(&self) -> Option<&str> {
+		self.uploading
+			.as_ref()
+			.and_then(|uploading| uploading.nonce.as_deref())
+	}
 	pub fn sends(&mut self, nonce: &str) {
 		if let Some(uploading) = &mut self.uploading {
 			uploading.nonce = Some(nonce.to_owned());
@@ -1559,7 +1620,7 @@ mod tests {
 			})
 			.unwrap()
 			.0,
-			"https://cdn.discordapp.com/emojis/7.gif?size=64"
+			"https://cdn.discordapp.com/emojis/7.gif?size=128"
 		);
 		for invalid in [
 			model::ImageShare::Emoji {
@@ -1868,7 +1929,7 @@ mod tests {
 				.unwrap()
 				.into_rgba8()
 				.dimensions(),
-			(48, 24)
+			(128, 64)
 		);
 
 		let mut animated_png = Vec::new();
@@ -1898,7 +1959,9 @@ mod tests {
 		.unwrap();
 		let decoder =
 			image::codecs::gif::GifDecoder::new(std::io::Cursor::new(animated_png)).unwrap();
-		assert_eq!(decoder.into_frames().count(), 2);
+		let frames = decoder.into_frames().collect_frames().unwrap();
+		assert_eq!(frames.len(), 2);
+		assert_eq!(frames[0].buffer().dimensions(), (320, 160));
 
 		let mut animated_gif = Vec::new();
 		{
@@ -1914,7 +1977,7 @@ mod tests {
 					.unwrap();
 			}
 		}
-		let animated_gif = compact_artwork(
+		let prepared_gif = compact_artwork(
 			&animated_gif,
 			image::ImageFormat::Gif,
 			image::ImageFormat::Gif,
@@ -1922,11 +1985,12 @@ mod tests {
 			&cancelled,
 		)
 		.unwrap();
+		assert_eq!(prepared_gif, animated_gif);
 		let decoder =
-			image::codecs::gif::GifDecoder::new(std::io::Cursor::new(animated_gif)).unwrap();
+			image::codecs::gif::GifDecoder::new(std::io::Cursor::new(prepared_gif)).unwrap();
 		let frames = decoder.into_frames().collect_frames().unwrap();
 		assert_eq!(frames.len(), 2);
-		assert_eq!(frames[0].buffer().dimensions(), (160, 80));
+		assert_eq!(frames[0].buffer().dimensions(), (320, 160));
 	}
 
 	#[tokio::test]
@@ -2057,6 +2121,7 @@ mod tests {
 		let (send, result) = mpsc::sync_channel(1);
 		let cancelled = Arc::new(AtomicBool::new(false));
 		let mut uploads = Uploads {
+			anonymise_names: false,
 			external: None,
 			public_result: None,
 			image_draft: None,

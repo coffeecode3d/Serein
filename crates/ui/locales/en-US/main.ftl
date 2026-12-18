@@ -10,6 +10,7 @@ section-customization = Customization
 page-account = My Account
 page-profile = Profile
 page-general = General
+page-network = Network
 page-appearance = Appearance
 page-chat = Chat
 page-messaging-permissions = Messaging Permissions
@@ -24,6 +25,7 @@ page-themes = Themes
 description-account = The Discord account signed in on this device.
 description-profile = Choose how you appear across Discord.
 description-general = Startup, window and graphics behavior on this device.
+description-network = Proxy and DPI bypass for Serein's own connections on this device.
 description-appearance = Theme, colours, window effects and layout.
 description-chat = How messages, media, links and scrolling behave.
 description-messaging-permissions = Control who can contact you and how messages are filtered.
@@ -96,6 +98,12 @@ your-account = Your account
 reconnecting = Reconnecting…
 hide-chat = Hide chat
 show-chat = Show chat
+guild-folders-mentions-above = Jump to unread mentions above
+guild-folders-mentions-below = Jump to unread mentions below
+settings-text-sizes = Text size
+settings-text-size-chat = Chat messages
+settings-text-size-channels = Channel list
+settings-text-size-members = Member list
 search-conversation = Search this conversation
 show-member-list = Show member list
 pinned-messages = Pinned messages
@@ -106,6 +114,7 @@ channel-pill-forum = Forum
 channel-pill-post = Post
 channel-pill-message = message
 reload-history = Reload history
+jump-to-first-message = Jump to first message
 in-a-call = In a call
 members-description = Everyone with access to this conversation.
 choose-conversation-people = Choose a conversation to see its people.
@@ -190,6 +199,8 @@ account-badge-verified-bot-description = Verified bot account
 account-badge-webhook = WEBHOOK
 # Context: name
 account-badge-webhook-description = Webhook author
+owner-badge-server = Server Owner
+owner-badge-group-dm = Group DM Owner
 
 ## crates/ui/src/account_menu.rs
 # Context: account_identity_card
@@ -244,10 +255,30 @@ account-menu-label-4-hours = 4 hours
 account-menu-label-don-t-clear = Don't clear
 # Context: label
 account-menu-label-today = Today
+# Context: expire_own_status
+account-menu-presence-dnd-ended = Do Not Disturb ended
+# Context: presence_menu
+account-menu-presence-duration-1-hour = For 1 Hour
+# Context: presence_menu
+account-menu-presence-duration-15-minutes = For 15 Minutes
+# Context: presence_menu
+account-menu-presence-duration-24-hours = For 24 Hours
+# Context: presence_menu
+account-menu-presence-duration-3-days = For 3 Days
+# Context: presence_menu
+account-menu-presence-duration-8-hours = For 8 Hours
+# Context: presence_menu
+account-menu-presence-duration-forever = Forever
 # Context: presence_menu
 account-menu-presence-menu-you-will-appear-offline = You will appear offline
 # Context: presence_menu
 account-menu-presence-menu-you-will-not-receive-desktop-notifications = You will not receive desktop notifications
+# Context: presence_menu
+account-menu-presence-until = Until { $time }
+# Context: presence_menu
+account-menu-presence-until-tomorrow = Until tomorrow at { $time }
+# Context: presence_menu
+account-menu-presence-until-date = Until { $date } at { $time }
 # Context: account_status_row
 account-menu-status-invisible = Invisible
 
@@ -292,7 +323,7 @@ archives-thread-card-started-by = Started by
 # Context: download_button
 attachments-download-button-a-download-is-already-active = A download is already active
 # Context: download_button
-attachments-download-button-choose-where-to-save-this-file-up-to-100-mib = Choose where to save this file · up to 100 MiB
+attachments-download-button-choose-where-to-save-this-file-up-to-1-gib = Choose where to save this file · up to 1 GiB
 # Context: download_button
 attachments-download-button-download = Download
 # Context: download_button
@@ -319,6 +350,7 @@ attachments-open-original-open-original = Open original…
 attachments-mark-spoiler = Mark attachment as spoiler
 attachments-remove-spoiler = Remove attachment spoiler
 attachments-spoiler-label = Spoiler
+attachments-reveal-spoiler-hint = Click to reveal spoiler
 attachments-pending-card-remove-attachment = Remove attachment
 # Context: pending_viewer
 attachments-pending-viewer-full-size-unavailable = Full-size preview unavailable
@@ -402,7 +434,7 @@ categories-paint-shelf-rule-media-loaded-posts = Media · loaded posts
 # Context: paint_shelf_rule
 categories-paint-shelf-rule-server-voice-channel = Server voice channel
 # Context: paint_shelf_rule
-categories-paint-shelf-rule-stage-channel-not-implemented = Stage channel · not implemented
+categories-paint-shelf-rule-stage-channel = Stage channel
 # Context: paint_shelf_rule
 categories-paint-shelf-rule-text-channel = Text channel
 # Context: paint_shelf_rule
@@ -942,6 +974,8 @@ emoji-picker-show-insert-an-emoji = Insert an emoji
 emoji-picker-show-reaction-add-reaction = Add reaction
 # Context: show
 emoji-picker-show-send-a-gif = Send a GIF
+# Context: show
+emoji-picker-show-send-a-sticker = Send a sticker
 # Context: unicode_button_with
 emoji-picker-unicode-button-with-choose-emoji = Choose emoji
 # Context: unicode_button_with
@@ -967,6 +1001,12 @@ extensions-ui-card-body-finish-removing-this-extension-and-its-local-data = Fini
 # Context: card_body
 extensions-ui-card-body-open-tool = Open tool
 # Context: card_body
+extensions-ui-card-body-ungrouped = Show entries ungrouped
+# Context: card_body
+extensions-ui-card-body-ungrouped-hint = Place this plugin's entries directly in menus, the message toolbar and the composer bar instead of under its name in Extensions or Tools.
+# Context: settings
+extensions-ui-plugin-bar-left = Plugin composer buttons on the left
+# Context: card_body
 extensions-ui-card-body-plugin = Plugin
 # Context: card_body
 extensions-ui-card-body-remove = Remove
@@ -982,8 +1022,6 @@ extensions-ui-card-body-update = Update
 extensions-ui-composer-menu-tools = Tools
 # Context: consent_modal
 extensions-ui-consent-modal-allow-every-listed-permission-to-continue = Allow every listed permission to continue.
-# Context: consent_modal
-extensions-ui-consent-modal-allow-this-extension-to = Allow this extension to
 # Context: consent_modal
 extensions-ui-consent-modal-by = by
 # Context: consent_modal
@@ -1011,11 +1049,9 @@ extensions-ui-consent-modal-view-source = View source
 # Context: details_modal
 extensions-ui-details-modal-author = Author
 # Context: details_modal
-extensions-ui-details-modal-capabilities = Capabilities
+extensions-ui-details-modal-capabilities = Permissions
 # Context: details_modal
 extensions-ui-details-modal-disable = Disable extension
-# Context: details_modal
-extensions-ui-details-modal-enable-to-use-tools = Enable this extension to use its settings and tools.
 # Context: details_modal
 extensions-ui-details-modal-license = License
 # Context: details_modal
@@ -1033,22 +1069,63 @@ extensions-ui-details-modal-review-enable = Review & enable
 # Context: details_modal
 extensions-ui-details-modal-retry-cleanup = Retry cleanup
 # Context: details_modal
-extensions-ui-details-modal-settings-and-tools = Settings & tools
-# Context: details_modal
 extensions-ui-details-modal-version = Version
+# Context: plugin catalog
+extensions-ui-section-available = Available
+# Context: copy_emoji_markup tweak
+emoji-copy-markup = Copy emoji markup
+# Context: reverse_image_search tweak
+attachments-search-image-with = Search image with
+# Context: plugin settings
+extensions-ui-settings-title = { $name } settings
+# Context: plugin settings
+extensions-ui-settings-open = Settings
+# Context: plugin settings
+extensions-ui-settings-loading = Loading settings…
+# Context: plugin settings
+extensions-ui-settings-failed = These settings could not be loaded.
+# Context: plugin settings
+extensions-ui-settings-retry = Try again
+# Context: plugin settings
+extensions-ui-settings-placement = Placement
+# Context: consent_modal
+extensions-ui-consent-modal-allowed-count = { $granted } of { $total } allowed
+# Context: plugin catalog
+extensions-ui-status-disabled = Not enabled
+# Context: plugin catalog
+extensions-ui-details-modal-information = Information
+# Context: plugin catalog
+extensions-ui-details-modal-size = Download size
+# Context: plugin catalog
+extensions-ui-details-modal-checksum = SHA-256
+# Context: plugin catalog
+extensions-ui-details-modal-source = Source code
+# Context: plugin catalog
+extensions-ui-tag-appearance = Appearance
+# Context: plugin catalog
+extensions-ui-tag-voice = Voice
+# Context: plugin catalog
+extensions-ui-tag-messages = Messages
+# Context: plugin catalog
+extensions-ui-tag-composer = Composer
+# Context: plugin catalog
+extensions-ui-tag-servers = Servers
+# Context: plugin catalog
+extensions-ui-tag-friends = Friends
+# Context: plugin catalog
+extensions-ui-tag-notifications = Notifications
+# Context: plugin catalog
+extensions-ui-tag-activity = Activity
+# Context: plugin catalog
+extensions-ui-tag-network = Network
+# Context: plugin catalog
+extensions-ui-tag-menus = Menus
+# Context: plugin catalog
+extensions-ui-tag-utility = Utility
 # Context: preview_image
 extensions-ui-preview-image-preview = Preview
 # Context: preview_image
 extensions-ui-preview-image-view-preview = View preview
-# Context: preview_modal
-extensions-ui-preview-modal-close-preview = Close preview
-# Context: preview_modal
-extensions-ui-preview-modal-creator-preview = Creator preview
-# Context: preview_modal
-extensions-ui-preview-modal-example-deleted-message-appearance = Example deleted-message appearance
-# Context: preview_modal
-extensions-ui-preview-modal-selecting-artwork-sends-it-as-an-image-attachment = Selecting artwork sends it as an image attachment.
-extensions-ui-preview-modal-unavailable-artwork-falls-back-to-images = Unavailable emoji and stickers fall back to image attachments.
 # Context: settings
 extensions-ui-settings-no-extensions-yet = No extensions yet
 # Context: settings
@@ -1089,8 +1166,6 @@ extensions-ui-theme-preview-bar-theme-preview = Theme preview
 extensions-ui-toolbar-checking-for-packages-and-updates = Checking for packages and updates
 # Context: toolbar
 extensions-ui-toolbar-clear-search = Clear search
-# Context: toolbar
-extensions-ui-toolbar-dismiss = Dismiss
 # Context: toolbar
 extensions-ui-toolbar-import-theme = Import theme…
 # Context: toolbar
@@ -1139,7 +1214,7 @@ forum-archive-footer-older-archived-posts = Older archived posts
 # Context: archive_footer
 forum-archive-footer-retry = Retry
 # Context: composer
-forum-composer-add-images-or-files-up-to-10-files-and-500 = Add images or files. Up to 10 files and 500 MB total; account limits may be lower.
+forum-composer-add-images-or-files-up-to-10-files-and-1-gb = Add images or files. Up to 10 files and 1 GB total; account limits may be lower.
 # Context: composer
 forum-composer-add-images-to-this-post = Add images to this post
 # Context: composer
@@ -1669,7 +1744,7 @@ lib-ime-updates-text-cancel-edit = Cancel edit
 # Context: ime_updates_text
 lib-ime-updates-text-cancel-reply = Cancel reply
 # Context: ime_updates_text
-lib-ime-updates-text-choose-drop-or-paste-files-ctrl-cmd-option-v-up = Choose, drop, or paste files (Ctrl/Cmd/Option+V). Up to 10 files and 500 MB total; account limits may be lower. Send starts the upload.
+lib-ime-updates-text-choose-drop-or-paste-files-ctrl-cmd-option-v-up = Choose, drop, or paste files (Ctrl/Cmd/Option+V). Up to 10 files and 1 GB total; account limits may be lower. Send starts the upload.
 # Context: ime_updates_text
 lib-ime-updates-text-clear-this-draft = Clear this draft
 # Context: ime_updates_text
@@ -1703,7 +1778,7 @@ lib-ime-updates-text-sending-messages-is-unavailable-in-this-conversation-your-d
 # Context: ime_updates_text
 lib-ime-updates-text-the-original-message-was-deleted = The original message was deleted
 # Context: ime_updates_text
-lib-ime-updates-text-up-to-10-files-500-mb-max-account-limit-applies = Up to 10 files · 500 MB max · Account limit applies
+lib-ime-updates-text-up-to-10-files-1-gb-max-account-limit-applies = Up to 10 files · 1 GB max · Account limit applies
 # Context: ime_updates_text
 lib-ime-updates-text-view-original = View original
 # Context: ime_updates_text
@@ -2015,6 +2090,8 @@ post-menu-context-delete-thread = Delete Thread
 # Context: context
 post-menu-context-edit-post = Edit Post
 # Context: context
+post-menu-context-edit-tags = Edit Tags
+# Context: context
 post-menu-context-edit-thread = Edit Thread
 # Context: context
 post-menu-context-favorites-are-saved-on-this-device = Favorites are saved on this device.
@@ -2148,14 +2225,36 @@ profile-edit-show-saved-in-preview = Saved in preview
 profile-edit-show-saving-profile = Saving profile…
 # Context: show
 profile-edit-show-you-have-unsaved-changes = You have unsaved changes.
+# Context: server_profile
+profile-edit-scope-main = Main Profile
+profile-edit-scope-server = Per-server Profiles
+profile-edit-server-choose-server = Choose a server
+profile-edit-server-no-servers = No servers yet
+profile-edit-server-no-servers-detail = Join a server to customize a per-server profile.
+profile-edit-server-nickname = Server nickname
+profile-edit-server-nickname-hint = Leave blank to use your display name.
+profile-edit-server-nickname-no-permission = You don't have permission to change your nickname in this server.
+profile-edit-server-picture = Server avatar
+profile-edit-server-picture-remove-hint = Your server avatar will fall back to your main picture when you save.
+profile-edit-server-pronouns-hint = Leave blank to use your main profile pronouns.
+profile-edit-server-about-me-hint = Leave blank to use your main About Me.
+profile-edit-server-nitro-hint = Server avatars, pronouns, and About Me may require Nitro on Discord.
+profile-edit-server-loading = Loading your server profile…
+profile-edit-server-reload = Reload server profile
+profile-edit-server-saving = Saving server profile…
+profile-edit-server-saved = Server profile saved
+profile-edit-server-reconnect = Reconnect to save your server profile.
+profile-edit-server-invalid = Check character limits and remove control characters. A nickname cannot contain only spaces.
+profile-edit-server-discard-title = Discard unsaved server profile changes?
+profile-edit-server-discard-detail = Switching servers will discard your unsaved edits on the current server.
+profile-edit-server-discard-confirm = Discard & switch
+profile-edit-server-discard-cancel = Keep editing
 
 ## crates/ui/src/profiles.rs
 # Context: activity_card
 profiles-activity-card-activity-options = Activity options
 # Context: activity_card
 profiles-activity-card-copy-activity = Copy activity
-# Context: activity_card
-profiles-activity-card-listening-to-spotify = Listening to Spotify
 # Context: activity_row
 profiles-activity-row-show = Show
 # Context: activity_verb
@@ -2195,6 +2294,8 @@ profiles-more-menu-copy-webhook-id = Copy webhook ID
 # Context: more_menu
 profiles-more-menu-edit-friend-nickname = Edit Friend Nickname
 # Context: more_menu
+profiles-more-menu-edit-main-profile = Edit main profile
+# Context: more_menu
 profiles-more-menu-mute = Mute
 # Context: more_menu
 profiles-more-menu-mute-this-direct-message-s-notifications-until-you-unmute-it = Mute this direct message's notifications until you unmute it.
@@ -2221,6 +2322,8 @@ profiles-show-about-me = ABOUT ME
 profiles-show-copy-webhook-id = Copy webhook ID
 # Context: show
 profiles-show-edit-profile = Edit profile
+# Context: show
+profiles-show-edit-server-profile = Edit server profile
 # Context: show
 profiles-show-loading-profile = Loading profile…
 # Context: show
@@ -2294,13 +2397,15 @@ reading-chat-reading-settings-hide-image-and-gif-links = Hide image and GIF link
 # Context: chat_reading_settings
 reading-chat-reading-settings-hide-standalone-links-when-their-image-or-gif-preview-is = Hide standalone links when their image or GIF preview is shown.
 # Context: chat_reading_settings
+reading-chat-reading-settings-blur-spoiler-media = Blur spoiler media
+reading-chat-reading-settings-blur-spoiler-media-description = Show spoilered images and videos as blurred previews instead of a reveal button.
 reading-chat-reading-settings-hide-blocked-messages = Hide blocked users' messages
 # Context: chat_reading_settings
-reading-chat-reading-settings-hide-blocked-messages-description = Hide blocked authors from visible chat rows on this device. Messages stay on Discord, and unread/read state does not change.
+reading-chat-reading-settings-hide-blocked-messages-description = Blocked users' messages fold into a "Blocked Messages" row by default. Turn this on to remove those rows entirely on this device. Messages stay on Discord, and unread/read state does not change.
 # Context: chat_reading_settings
 reading-chat-reading-settings-hide-ignored-messages = Also hide ignored users' messages
 # Context: chat_reading_settings
-reading-chat-reading-settings-hide-ignored-messages-description = Include ignored authors in the local filter. Unknown relationship state never hides a message.
+reading-chat-reading-settings-hide-ignored-messages-description = Remove ignored users' messages entirely too, instead of folding them into an "Ignored Messages" row. Unknown relationship state never hides or folds a message.
 # Context: chat_reading_settings
 reading-chat-reading-settings-links = Links
 # Context: chat_reading_settings
@@ -2322,11 +2427,15 @@ reading-chat-reading-settings-show-server-tags-hidden-everywhere = Off because A
 # Context: chat_reading_settings
 reading-chat-reading-settings-smooth-scrolling = Smooth scrolling
 # Context: chat_reading_settings
+reading-chat-reading-settings-middle-click-scrolling = Middle-click scrolling
+# Context: chat_reading_settings
+reading-chat-reading-settings-middle-click-scrolling-description = Press the mouse wheel, then move the pointer to scroll. When off, middle-click pastes selected text on Linux, unless a shortcut uses the middle button.
+# Context: chat_reading_settings
 reading-chat-reading-settings-compact-message-spacing = Compact messages
 # Context: chat_reading_settings
 reading-chat-reading-settings-tighter-gaps-between-message-groups = Show names beside messages without avatars, with tighter message and divider spacing.
 # Context: chat_reading_settings
-reading-chat-reading-settings-visible-chat-gifs-play-automatically = Visible chat GIFs play automatically.
+reading-chat-reading-settings-visible-chat-gifs-play-automatically = Visible chat GIFs play automatically. When off, a GIF plays while you hover over it or open it.
 # Context: layout_settings
 reading-layout-settings-channel-and-conversation-list-width-in-wide-windows = Channel and conversation list width in wide windows.
 # Context: layout_settings
@@ -2337,6 +2446,10 @@ reading-layout-settings-keep-the-member-list-open-in-direct-messages = Keep the 
 reading-layout-settings-layout = Layout
 # Context: layout_settings
 reading-layout-settings-reset-layout = Reset layout
+# Context: layout_settings
+reading-layout-settings-server-icons-left-of-the-channel-list = The column of server icons left of the channel list. The Toggle Server List shortcut also switches it.
+# Context: layout_settings
+reading-layout-settings-show-server-list = Show server list
 # Context: layout_settings
 reading-layout-settings-show-people-in-servers = Show People in servers
 # Context: layout_settings
@@ -2387,8 +2500,12 @@ screen-show-cancel = Cancel
 screen-show-choose-what-people-in-this-call-can-see = Choose what people in this call can see.
 # Context: show
 screen-show-share-screen = Share Screen
+screen-live-stream-settings = Stream Settings
+screen-live-apply = Apply
 # Context: show
 screen-show-share-your-screen = Share your screen
+# Context: show
+screen-show-previous-screen-share-is-still-closing = Previous screen share is still closing.
 # Context: source_list
 screen-source-list-no-screens-or-windows-are-available-yet = No screens or windows are available yet.
 
@@ -3148,6 +3265,7 @@ server-menu-header-reconnect-to-manage-this-server = Reconnect to manage this se
 server-menu-header-server-menu = Server menu
 # Context: leave_item
 server-menu-leave-item-leave-server = Leave server
+server-menu-copy-id-item-copy-server-id = Copy Server ID
 # Context: read_item
 server-menu-read-item-mark-as-read = Mark As Read
 # Context: all_read_item
@@ -3227,6 +3345,7 @@ server-roles-list-default-permissions-everyone-applies-to-all-server-members = D
     @everyone · applies to all server members
 # Context: list
 server-roles-list-delete-role = Delete Role
+server-roles-list-copy-role-id = Copy Role ID
 # Context: list
 server-roles-list-edit-role = Edit role
 # Context: list
@@ -3708,6 +3827,12 @@ settings-image-cache-days =
 ## crates/ui/src/slash_commands.rs
 # Context: argument
 slash-commands-argument-attachment-arguments-are-not-supported-yet = Attachment arguments are not supported yet.
+slash-commands-argument-choose-files = Choose files
+slash-commands-argument-file-optional = Optional
+slash-commands-argument-remove-file = Remove file
+timeline-message-actions-apps = Apps
+user-menu-contents-apps = Apps
+slash-commands-argument-choose-file = Choose a file to attach.
 # Context: argument
 slash-commands-argument-choose = Choose…
 # Context: argument
@@ -3997,6 +4122,16 @@ timeline-message-actions-create-thread = Create Thread…
 # Context: message_actions
 timeline-message-actions-delete-message = Delete message…
 # Context: message_actions
+timeline-message-actions-remove-all-embeds = Remove all embeds
+# Context: message_actions
+timeline-message-actions-remove-embeds-title = Are you sure?
+# Context: message_actions
+timeline-message-actions-remove-embeds-body = This will remove all embeds on this message for everyone.
+# Context: message_actions
+timeline-message-actions-remove-embeds-shift-note = Hold Shift when clearing embeds to skip this confirmation.
+# Context: message_actions
+timeline-message-actions-remove-embeds-unavailable = Removing embeds is unavailable.
+# Context: message_actions
 timeline-message-actions-edit-message = Edit message
 # Context: message_actions
 timeline-message-actions-extensions = Extensions
@@ -4165,7 +4300,7 @@ updates-update-settings-the-log-folder-could-not-be-written = The log folder cou
 # Context: update_settings
 updates-update-settings-timings-stages-and-failures-in-one-local-file-no-account-channel-or = Timings, stages and failures in one local log file. Account, channel, message and credential data are never written, and nothing is uploaded.
 # Context: update_log
-updates-update-log = Update log
+updates-update-log-in-this-update = In this update
 # Context: update_settings
 updates-update-settings-update-checks-are-disabled-in-debug-builds = Update checks are disabled in debug builds.
 
@@ -4178,6 +4313,7 @@ user-menu-contents-add-note = Add Note
 user-menu-contents-block = Block
 # Context: contents
 user-menu-contents-close-dm = Close DM
+user-menu-contents-remove-from-group = Remove From Group
 # Context: contents
 user-menu-contents-edit-friend-nickname = Edit Friend Nickname
 # Context: contents
@@ -4591,6 +4727,16 @@ server-notifications-unknown = Some settings are unavailable. Saving changes onl
 server-notifications-offline = Reconnect to change notification settings.
 server-notifications-save = Save changes
 server-notifications-saving = Saving…
+server-privacy-title = Privacy Settings
+server-privacy-dms = Direct Messages
+server-privacy-dms-detail = Allow DMs from other members in this server
+server-privacy-requests = Message requests
+server-privacy-requests-detail = Filter messages from server members you may not know.
+server-privacy-activity = Share my activity
+server-privacy-activity-detail = Share activity information from games and connected apps I use, including when and how I engage.
+server-privacy-joining = Activity joining
+server-privacy-joining-detail = Allow users to join your activity in this server.
+server-privacy-done = Done
 
 search-page-label = Page
 search-page-previous = Previous page
@@ -4664,6 +4810,18 @@ lib-composer-onboarding-rules-pending = Accept this server's rules to start chat
 lib-composer-onboarding-incomplete = Finish joining this server to unlock more channels.
 # Context: composer
 lib-composer-onboarding-complete = Complete Onboarding
+# Context: composer
+lib-composer-no-permission = You don't have permission to send messages in this channel.
+# Context: composer
+lib-composer-timed-out = You're timed out and can't send messages in this server until it ends.
+# Context: composer
+lib-composer-verify-phone = You must have a verified phone on your Discord account before you can send messages in this server.
+# Context: composer
+lib-composer-verify-email = You must verify your email before you can send messages in this server.
+# Context: composer
+lib-composer-account-age = Your account must be registered on Discord for at least { $minutes } minutes to send messages in this server.
+# Context: composer
+lib-composer-member-age = You must be a member for at least { $minutes } minutes to send messages in this server.
 profiles-message-placeholder = Message @{ $user }
 profiles-message-send = Send message
 profiles-message-open-chat = Open chat
@@ -4820,6 +4978,39 @@ member-in-voice = In voice
 settings-chat-box = Chat Box
 settings-convert-emoticons = Automatically convert emoticons in your messages to emoji
 settings-convert-emoticons-description = Convert standalone emoticons such as :) to 🙂 when sending or editing messages. Code and links stay unchanged.
+settings-send-timestamps = Turn times into timestamps when sending
+settings-send-timestamps-description = A bare time such as 14:30 or 2:30pm becomes a Discord timestamp for its next occurrence in your local time. Times inside code, links and existing timestamp references stay as written.
+composer-replacements-too-large = Replacements would make this message too large, so they were not applied.
+composer-rewrite-too-long = The rewritten text exceeds the { $limit } character limit, so the original text was kept unchanged.
+composer-replacements-removed-all-text = Your replacements removed all message text, so the original text was kept unchanged.
+settings-text-replace-budget = Replacements are limited to 2048 bytes in total; the last change was not kept.
+settings-text-replace-control-chars = Rules cannot contain control characters such as Tab; the last change was not kept.
+settings-unindent-code-blocks = Remove common indentation from code blocks when sending
+settings-unindent-code-blocks-description = Fenced code blocks lose the indentation that every non-empty line shares, so pasted code starts flush left. Relative indentation inside the block is kept.
+settings-text-replace = Text replacements
+settings-text-replace-description = Rules run in order on outgoing messages, outside code. Matching is literal text, never a pattern. At most 32 rules.
+settings-text-replace-on-edits = Apply replacements when editing
+settings-text-replace-on-edits-description = Also run these rules on messages you edit, not only new ones.
+settings-text-replace-empty = No replacements yet. Add one to rewrite outgoing text as you send it.
+settings-text-replace-find = Find
+settings-text-replace-with = Replace
+settings-text-replace-whole-word = Whole word
+settings-text-replace-move-up = Move rule up
+settings-text-replace-move-down = Move rule down
+settings-text-replace-delete = Delete rule
+settings-text-replace-add = Add replacement
+settings-message-authors = Message authors
+settings-username-display = Username in author rows
+settings-username-display-description = Show the account username beside the display name, or in its place, in message headers.
+settings-username-off = Off
+settings-username-beside = Beside name
+settings-username-replace = Instead of name
+settings-show-device-indicator = Show device icons
+settings-show-device-indicator-description = Show desktop, mobile, web or VR icons next to names in member lists, direct messages and message headers, from presence the client already received.
+platform-desktop = Desktop
+platform-mobile = Mobile
+platform-web = Web
+platform-vr = VR headset
 settings-preload-on-hover = Preload on hover
 settings-preload-on-hover-description = Load a conversation, a profile or the GIF picker while the pointer rests on it, so it opens instantly. Uses the same requests as opening it, at most 12 per minute for each kind.
 settings-auto-idle = Go idle when away
@@ -5025,6 +5216,15 @@ text-menu-cut = Cut
 text-menu-copy = Copy
 text-menu-paste = Paste
 text-menu-select-all = Select All
+# Context: text_menu
+spelling-no-suggestions = No Spelling Suggestions
+# Context: text_menu
+spelling-add-to-dictionary = Add to Dictionary
+# Context: text_menu
+spelling-check-spelling = Spellcheck
+# Context: text_menu
+spelling-languages = Languages
+spelling-unavailable = Unavailable (uncheck and recheck to retry)
 # Context: media_box
 forum-composer-attached-files = { $count ->
     [one] { $count } attached file
@@ -5278,3 +5478,171 @@ group-add-title = Add Friends to DM
 group-add-subtitle = Choose a friend to add to this group.
 group-add-full = This group has reached the 10-person limit.
 group-add-confirm = Add Friend
+
+## Settings > Network
+network-mode-group = Connection
+network-mode-label = Route
+network-mode-direct = Direct
+network-mode-direct-description = Connect without a proxy. Proxy environment variables are ignored.
+network-mode-system = System proxy
+network-mode-system-description = Use the HTTP_PROXY, HTTPS_PROXY and ALL_PROXY environment variables. PAC files are not supported.
+network-mode-auto = Automatic
+network-mode-auto-description = At startup, try a direct connection, then the DPI bypass, then a Cloudflare WARP proxy that is already running.
+network-mode-dpi = DPI bypass
+network-mode-dpi-description = Split the TLS ClientHello and resolve names over HTTPS, inside Serein only. No drivers or admin rights needed.
+network-mode-warp = Cloudflare WARP
+network-mode-warp-description = Use WARP's local proxy mode. Set WARP to proxy mode yourself; Serein never changes it.
+network-mode-custom = Custom proxy
+network-mode-custom-description = Use a SOCKS5 or HTTP(S) proxy.
+network-auto-group = Automatic check
+network-auto-status = Status
+network-auto-recheck-action = Check again
+network-probe-idle = Not checked yet.
+network-probe-checking = Checking how to reach Discord…
+network-probe-direct = Connected directly.
+network-probe-dpi = Connected with the DPI bypass ({ $size } B fragments).
+network-probe-warp = Connected through Cloudflare WARP.
+network-probe-failed = The check could not reach Discord on any route. Serein keeps the route it was using, or Direct if there was none.
+network-dpi-group = DPI bypass
+network-dpi-split = Split TLS ClientHello
+network-dpi-split-description = Send the first TLS handshake in two records and TCP segments. This can get past some SNI filters but does not hide the server name.
+network-dpi-chunk = First fragment size
+network-dpi-chunk-description = Bytes in the first fragment, 1 to 64. 2 B works with most providers.
+network-doh-enabled = DNS over HTTPS
+network-doh-description = Resolve names over encrypted HTTPS instead of your provider's DNS.
+network-doh-url = DNS over HTTPS server
+network-doh-url-description = Leave empty to use Cloudflare (1.1.1.1).
+network-proxy-group = Proxy
+network-proxy-url = Proxy address
+network-warp-url-description = Leave empty for WARP's default, socks5h://127.0.0.1:40000.
+network-proxy-url-description = socks5h://, socks5://, http:// or https:// with a host and port. Add a username and password below.
+network-auth-group = Proxy authentication
+network-auth-username = Username
+network-auth-password = Password
+network-auth-save = Save credentials
+network-auth-remove = Remove credentials
+network-auth-plain-http = An http:// proxy receives the password unencrypted. Use https:// to encrypt it.
+network-auth-apply-first = Apply the proxy address before saving credentials.
+network-auth-ready = Credentials are saved in your system's credential store.
+network-auth-store-unavailable = The system credential store is unavailable. Proxy requests are paused until it works or you remove the credentials.
+network-auth-store-failed = The system credential store could not be updated. Proxy requests are paused; try again.
+network-auth-demo = Demo mode does not read or save credentials.
+network-auth-busy = Wait for the current credential change to finish.
+network-auth-invalid = Use a username of 1 to 256 bytes without a colon and a password up to 1024 bytes, without control characters. SOCKS5 allows at most 255 bytes each and needs a password.
+network-apply = Apply
+network-revert = Revert
+network-isolation-note = Only Serein's own connections use this route. Other apps and your system network settings are not changed. Voice and video media still use direct UDP.
+network-error-too-long = The address is too long.
+network-error-chunk = The fragment size must be between 1 and 64 bytes.
+network-error-proxy-missing = Enter a proxy address.
+network-error-proxy-invalid = Enter a proxy address like socks5h://127.0.0.1:1080, without a path or credentials.
+network-error-proxy-scheme = Use socks5://, socks5h://, http:// or https://.
+network-error-proxy-port = The port must be between 1 and 65535.
+network-error-doh = The DNS over HTTPS server must start with https://.
+network-error-saved = The saved network settings are invalid. Discord requests are paused until you apply new settings.
+network-error-relay = Serein could not start its local proxy relay and keeps retrying. Discord requests fail until it starts; choose Direct to connect without it.
+network-captcha-unavailable = The network route is not usable yet, so the verification page was not opened. Check the Network settings and try again.
+# Context: folded_messages
+timeline-folded-blocked-messages =
+    { $count ->
+        [one] { $count } Blocked Message
+       *[other] { $count } Blocked Messages
+    }
+# Context: folded_messages
+timeline-folded-ignored-messages =
+    { $count ->
+        [one] { $count } Ignored Message
+       *[other] { $count } Ignored Messages
+    }
+# Context: folded_messages
+timeline-folded-messages-show =
+    { $count ->
+        [one] Show message
+       *[other] Show messages
+    }
+# Context: folded_messages
+timeline-folded-messages-hide =
+    { $count ->
+        [one] Hide message
+       *[other] Hide messages
+    }
+
+## crates/ui/src/voice.rs (stage)
+# Context: stage
+stage-live-badge = LIVE
+# Context: stage
+stage-no-active-instance = No active Stage topic
+# Context: stage
+stage-topic-placeholder = What is this Stage about?
+# Context: stage
+stage-start = Start Stage
+# Context: stage
+stage-edit-topic = Edit topic
+# Context: stage
+stage-save-topic = Save
+# Context: stage
+stage-end = End Stage
+# Context: stage
+stage-confirm-end = Confirm end
+# Context: stage
+stage-cancel = Cancel
+# Context: stage
+stage-join = Join Stage
+# Context: stage
+stage-join-hint = Join Stage to listen. Raise your hand to request to speak.
+# Context: stage
+stage-speakers-count = Speakers · { $count }
+# Context: stage
+stage-requests-count = Requests to speak · { $count }
+# Context: stage
+stage-audience-count = Audience · { $count }
+# Context: stage
+stage-no-speakers = No speakers on stage yet
+# Context: stage
+stage-no-audience = No listeners in the audience yet
+# Context: stage
+stage-raise-hand = Raise hand
+# Context: stage
+stage-lower-hand = Lower hand
+# Context: stage
+stage-speak-on-stage = Speak on Stage
+# Context: stage
+stage-move-to-audience = Move to audience
+# Context: stage
+stage-invite-to-speak = Invite to speak
+# Context: stage
+stage-dismiss-request = Dismiss
+# Context: stage
+stage-leave-quietly = Leave quietly
+# Context: stage
+stage-requested-badge = Hand raised
+# Context: stage
+stage-view-channel = View Stage channel
+# Context: stage
+stage-invited-badge = Invited to speak
+# Context: stage
+stage-accept-invite = Accept & Speak
+# Context: stage
+stage-decline-invite = Decline
+# Context: stage
+stage-audience-more = +{ $count } more
+
+guild-tag-loading = Loading server info…
+guild-tag-open-server = Open server
+guild-tag-retry = Retry
+guild-tag-online = { $count } online
+member-total-count =
+    { $count ->
+        [one] { $count } member
+       *[other] { $count } members
+    }
+guild-tag-members = Members: { $count }
+guild-tag-close = Close server info
+guild-tag-click-hint = Click to view server info
+guild-tag-error-unavailable = Server info is unavailable for this tag.
+guild-tag-error-disconnected = Server info is unavailable while disconnected.
+guild-tag-error-invalid = Server info response was invalid or too large.
+guild-tag-error-capacity = Server info request or response exceeded safe capacity.
+guild-tag-error-forbidden = Permission denied.
+guild-tag-error-rate-limited = Rate limited. Wait a moment and try again.
+guild-tag-error-network = Connection failed.

@@ -20,6 +20,7 @@ pub struct EmbedDto {
 	image: Option<MediaDto>,
 	thumbnail: Option<MediaDto>,
 	video: Option<MediaDto>,
+	audio: Option<MediaDto>,
 }
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -69,6 +70,7 @@ fn media(value: Option<MediaDto>, limited: &mut bool) -> Option<EmbedMedia> {
 		width: m.width,
 		height: m.height,
 		placeholder: crate::attachments::placeholder(m.placeholder, m.placeholder_version),
+		animated: false,
 	})
 }
 fn icon(original: Option<String>, proxy: Option<String>, limited: &mut bool) -> Option<EmbedMedia> {
@@ -126,6 +128,7 @@ impl EmbedDto {
 			image: media(self.image, &mut limited),
 			thumbnail: media(self.thumbnail, &mut limited),
 			video: media(self.video, &mut limited),
+			audio: media(self.audio, &mut limited),
 			limited,
 		};
 		while embed.bytes() > model::MAX_EMBED_BYTES && !embed.fields.is_empty() {

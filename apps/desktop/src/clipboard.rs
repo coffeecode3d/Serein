@@ -40,7 +40,7 @@ impl Paste {
 								total += source.size();
 								if total > discord_api::upload::MAX_TOTAL_BYTES {
 									error = Some(
-										"Attachments must total at most 500 MB; account limits may be lower",
+										"Attachments must total at most 1 GB; account limits may be lower",
 									);
 									break;
 								}
@@ -91,7 +91,11 @@ fn read(request: ui::AttachmentPaste) -> Result<Read, &'static str> {
 		target: _,
 		text,
 		image,
+		selection,
 	} = request;
+	if selection {
+		return supplied_content(text, image).ok_or("Clipboard unavailable")?;
+	}
 	// A copied file also offers its path as text, so the file list outranks delivered
 	// text; the image re-read comes after it, see `resolve`.
 	let mut clipboard = match arboard::Clipboard::new() {
@@ -149,7 +153,7 @@ fn resolve(
 }
 
 /// The key delivers an image beside text only when the text is a lone file path (a
-/// screenshot tool's saved path, vendored egui patch 0030), so the image is the paste.
+/// screenshot tool's saved path, vendored egui patch 0027), so the image is the paste.
 fn supplied_content(
 	text: Option<String>,
 	image: Option<std::sync::Arc<egui::ColorImage>>,
@@ -245,6 +249,7 @@ mod tests {
 			target: eframe::egui::Id::unique("paste"),
 			text: None,
 			image: None,
+			selection: false,
 		};
 		let super::Read::Paths(paths) = super::read(request).unwrap() else {
 			panic!("Expected copied file paths")

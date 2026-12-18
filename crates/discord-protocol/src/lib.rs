@@ -121,6 +121,12 @@ pub struct UserDto {
 	pub collectibles: collectibles::CollectiblesField,
 	#[serde(default)]
 	pub display_name_styles: collectibles::NameStyleField,
+	/// Only the signed-in account's own payloads (READY, USER_UPDATE) carry these.
+	#[serde(default)]
+	pub verified: Option<bool>,
+	/// Presence only; the number itself is never retained.
+	#[serde(default)]
+	pub phone: Patch<serde::de::IgnoredAny>,
 }
 #[derive(Clone, Deserialize)]
 pub struct PrimaryGuildDto {
@@ -147,6 +153,17 @@ impl PrimaryGuildDto {
 	}
 }
 impl UserDto {
+	/// The account checks server verification levels require of the signed-in user.
+	pub fn account_gate(&self) -> model::onboarding::AccountGate {
+		model::onboarding::AccountGate {
+			email_verified: self.verified,
+			phone: match self.phone {
+				Patch::Absent => None,
+				Patch::Null => Some(false),
+				Patch::Value(_) => Some(true),
+			},
+		}
+	}
 	pub fn into_model(self) -> User {
 		let primary_guild = self
 			.primary_guild
@@ -207,6 +224,9 @@ pub struct ChannelDto {
 	/// An unreadable recipient is dropped without losing the conversation.
 	#[serde(default, deserialize_with = "lossy::recipients")]
 	pub recipients: Vec<UserDto>,
+	/// Group DM owner or thread creator; absent for other channel kinds.
+	#[serde(default)]
+	pub owner_id: Option<Id>,
 	/// READY's deduplicated form of `recipients`: IDs into its top-level `users`.
 	#[serde(default, deserialize_with = "lossy::recipient_ids")]
 	pub recipient_ids: Vec<Id>,
@@ -217,6 +237,9 @@ pub struct ChannelDto {
 	/// Zero means unlimited.
 	#[serde(default, deserialize_with = "lossy::null_default")]
 	pub user_limit: u32,
+	/// Voice and stage channels only; zero means unknown.
+	#[serde(default, deserialize_with = "lossy::null_default")]
+	pub bitrate: u32,
 	/// Slowmode seconds; zero means off.
 	#[serde(default, deserialize_with = "lossy::null_default")]
 	pub rate_limit_per_user: u32,
@@ -312,9 +335,11 @@ impl ChannelDto {
 			),
 			kind: self.kind,
 			recipients,
+			owner: self.owner_id,
 			member_list_id: None,
 			message_count: self.message_count,
 			user_limit: user_limit(self.user_limit),
+			bitrate: bitrate(self.bitrate),
 			slowmode: slowmode(self.rate_limit_per_user),
 		}
 	}
@@ -323,6 +348,11 @@ impl ChannelDto {
 /// limits stay within 0..=10000; zero and anything unrepresentable mean unlimited.
 fn user_limit(limit: u32) -> Option<u16> {
 	u16::try_from(limit).ok().filter(|limit| *limit > 0)
+}
+/// [Documented](https://docs.discord.com/developers/resources/channel#channel-object) voice
+/// bitrates are at least 8000 bits per second; zero means the service sent none.
+fn bitrate(bits: u32) -> Option<u32> {
+	(bits > 0).then_some(bits)
 }
 /// [Documented](https://docs.discord.com/developers/resources/channel#channel-object) slowmode
 /// stays within 0..=21600 seconds; anything beyond is held to that ceiling.
@@ -345,6 +375,8 @@ pub struct ChannelPatchDto {
 	#[serde(rename = "type", default)]
 	pub kind: Patch<u8>,
 	#[serde(default)]
+	pub owner_id: Patch<Id>,
+	#[serde(default)]
 	pub permission_overwrites: Patch<Vec<Overwrite>>,
 	#[serde(default)]
 	pub flags: Patch<u64>,
@@ -352,6 +384,8 @@ pub struct ChannelPatchDto {
 	pub message_count: Patch<u32>,
 	#[serde(default)]
 	pub user_limit: Patch<u32>,
+	#[serde(default)]
+	pub bitrate: Patch<u32>,
 	#[serde(default)]
 	pub rate_limit_per_user: Patch<u32>,
 	#[serde(default)]
@@ -442,6 +476,7 @@ impl ChannelPatchDto {
 			name: self.name,
 			parent_id: self.parent_id,
 			position: self.position,
+			owner: self.owner_id,
 			tags: forum::patched_tags(
 				self.kind.clone(),
 				self.available_tags,
@@ -461,6 +496,11 @@ impl ChannelPatchDto {
 				Patch::Null => Patch::Null,
 				Patch::Absent => Patch::Absent,
 			},
+			bitrate: match self.bitrate {
+				Patch::Value(bits) => bitrate(bits).map_or(Patch::Null, Patch::Value),
+				Patch::Null => Patch::Null,
+				Patch::Absent => Patch::Absent,
+			},
 			slowmode: match self.rate_limit_per_user {
 				Patch::Value(seconds) => Patch::Value(slowmode(seconds)),
 				Patch::Null => Patch::Value(0),
@@ -472,6 +512,39 @@ impl ChannelPatchDto {
 #[cfg(test)]
 mod channel_tests {
 	use super::*;
+	#[test]
+	fn voice_bitrate_is_read_and_patched() {
+		let voice = decode::<ChannelDto>(br#"{"id":"3","type":2,"bitrate":96000}"#)
+			.unwrap()
+			.into_model();
+		assert_eq!(voice.bitrate, Some(96_000));
+		for text in [
+			&br#"{"id":"3","type":0}"#[..],
+			br#"{"id":"3","type":2,"bitrate":null}"#,
+			br#"{"id":"3","type":2,"bitrate":0}"#,
+		] {
+			assert_eq!(
+				decode::<ChannelDto>(text).unwrap().into_model().bitrate,
+				None
+			);
+		}
+		let patch = |json: &[u8]| {
+			decode::<ChannelPatchDto>(json)
+				.unwrap()
+				.into_model()
+				.bitrate
+		};
+		assert!(matches!(patch(br#"{"id":"3"}"#), Patch::Absent));
+		assert!(matches!(
+			patch(br#"{"id":"3","bitrate":null}"#),
+			Patch::Null
+		));
+		assert!(matches!(patch(br#"{"id":"3","bitrate":0}"#), Patch::Null));
+		assert!(matches!(
+			patch(br#"{"id":"3","bitrate":128000}"#),
+			Patch::Value(128_000)
+		));
+	}
 	#[test]
 	fn group_icon_hash_and_patches_keep_absent_null_and_value_distinct() {
 		{
@@ -599,6 +672,8 @@ pub struct GuildDto {
 	pub voice_states: Vec<VoiceStateDto>,
 	#[serde(default)]
 	pub members: Vec<VoiceMemberDto>,
+	#[serde(default)]
+	pub stage_instances: Vec<StageInstanceDto>,
 }
 impl GuildDto {
 	pub fn default_notification_level(&self) -> Option<u8> {
@@ -2300,6 +2375,22 @@ mod member_tests {
 			channel.recipients[0].avatar_key(),
 			"2-a_0123456789abcdef0123456789abcdef"
 		);
+		assert_eq!(channel.owner, None);
+		let owned: ChannelDto = decode(br#"{"id":"2","type":3,"owner_id":"7"}"#).unwrap();
+		assert_eq!(owned.into_model().owner, Some(Id(7)));
+		let patch = decode::<ChannelPatchDto>(br#"{"id":"2","owner_id":"7"}"#)
+			.unwrap()
+			.into_model();
+		assert_eq!(patch.owner, Patch::Value(Id(7)));
+		let patch = decode::<ChannelPatchDto>(br#"{"id":"2","owner_id":null}"#)
+			.unwrap()
+			.into_model();
+		assert_eq!(patch.owner, Patch::Null);
+		let patch = decode::<ChannelPatchDto>(br#"{"id":"2"}"#)
+			.unwrap()
+			.into_model();
+		assert_eq!(patch.owner, Patch::Absent);
+		assert!(decode::<ChannelPatchDto>(br#"{"id":"2","owner_id":"invalid"}"#).is_err());
 	}
 }
 
@@ -2356,6 +2447,8 @@ pub struct VoiceStateDto {
 	pub self_video: bool,
 	#[serde(default, deserialize_with = "lossy::null_default")]
 	pub self_stream: bool,
+	#[serde(default)]
+	pub request_to_speak_timestamp: Option<String>,
 	#[serde(default)]
 	pub member: Option<VoiceMemberDto>,
 }
@@ -2422,4 +2515,177 @@ pub struct PassiveVoiceUpdate {
 	pub removed_voice_states: Vec<Id>,
 	#[serde(default)]
 	pub updated_members: Vec<VoiceMemberDto>,
+}
+
+const fn default_stage_privacy() -> u8 {
+	model::STAGE_PRIVACY_GUILD_ONLY
+}
+
+fn null_default_stage_privacy<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+	Option::<u8>::deserialize(d).map(|value| value.unwrap_or(model::STAGE_PRIVACY_GUILD_ONLY))
+}
+
+#[derive(Deserialize)]
+pub struct StageInstanceDto {
+	pub id: Id,
+	pub guild_id: Id,
+	pub channel_id: Id,
+	#[serde(default, deserialize_with = "lossy::null_default")]
+	pub topic: String,
+	#[serde(
+		default = "default_stage_privacy",
+		deserialize_with = "null_default_stage_privacy"
+	)]
+	pub privacy_level: u8,
+}
+
+impl StageInstanceDto {
+	pub fn into_model(self) -> Option<model::StageInstance> {
+		let instance = model::StageInstance {
+			id: self.id,
+			guild_id: self.guild_id,
+			channel_id: self.channel_id,
+			topic: self.topic.trim().to_owned(),
+			privacy_level: self.privacy_level,
+		};
+		instance.valid().then_some(instance)
+	}
+}
+
+#[derive(Deserialize)]
+pub struct StageInstanceDeleteDto {
+	pub guild_id: Id,
+	pub channel_id: Id,
+}
+
+pub fn decode_stage_instance(bytes: &[u8]) -> Result<model::StageInstance, DecodeError> {
+	if bytes.len() > 4096 {
+		return Err(DecodeError);
+	}
+	let dto: StageInstanceDto = serde_json::from_slice(bytes).map_err(|_| DecodeError)?;
+	dto.into_model().ok_or(DecodeError)
+}
+
+pub fn stage_self_voice_state_body(
+	channel: Id,
+	suppress: Option<bool>,
+	request_to_speak: Option<bool>,
+	now_millis: i64,
+) -> Result<serde_json::Value, DecodeError> {
+	let mut map = serde_json::Map::new();
+	map.insert(
+		"channel_id".to_owned(),
+		serde_json::Value::String(channel.to_string()),
+	);
+	if let Some(suppress) = suppress {
+		map.insert("suppress".to_owned(), serde_json::Value::Bool(suppress));
+	}
+	match request_to_speak {
+		Some(true) => {
+			let nanos = i128::from(now_millis)
+				.checked_mul(1_000_000)
+				.ok_or(DecodeError)?;
+			let stamp = time::OffsetDateTime::from_unix_timestamp_nanos(nanos)
+				.ok()
+				.and_then(|dt| {
+					dt.format(&time::format_description::well_known::Rfc3339)
+						.ok()
+				})
+				.ok_or(DecodeError)?;
+			map.insert(
+				"request_to_speak_timestamp".to_owned(),
+				serde_json::Value::String(stamp),
+			);
+		}
+		Some(false) => {
+			map.insert(
+				"request_to_speak_timestamp".to_owned(),
+				serde_json::Value::Null,
+			);
+		}
+		None => {}
+	}
+	Ok(serde_json::Value::Object(map))
+}
+
+#[cfg(test)]
+mod stage_tests {
+	use super::*;
+
+	#[test]
+	fn stage_instance_and_voice_state_decode_with_strict_bounds() {
+		let ok = decode_stage_instance(
+			br#"{"id":"9","guild_id":"10","channel_id":"38","topic":"  Town Hall Q&A  ","privacy_level":2}"#,
+		)
+		.unwrap();
+		assert_eq!(ok.id, Id(9));
+		assert_eq!(ok.guild_id, Id(10));
+		assert_eq!(ok.channel_id, Id(38));
+		assert_eq!(ok.topic, "Town Hall Q&A");
+		assert_eq!(ok.privacy_level, 2);
+
+		// Explicit null privacy_level falls back to guild-only (2), matching omitted field.
+		let null_privacy = decode_stage_instance(
+			br#"{"id":"9","guild_id":"10","channel_id":"38","topic":"Town Hall","privacy_level":null}"#,
+		)
+		.unwrap();
+		assert_eq!(null_privacy.privacy_level, model::STAGE_PRIVACY_GUILD_ONLY);
+
+		// Empty, oversized, control-character, zero-id, and >4096-byte inputs are rejected.
+		assert!(
+			decode_stage_instance(br#"{"id":"9","guild_id":"10","channel_id":"38","topic":"   "}"#)
+				.is_err()
+		);
+		let long_topic = "x".repeat(model::MAX_STAGE_TOPIC_CHARS + 1);
+		assert!(
+			decode_stage_instance(
+				format!(r#"{{"id":"9","guild_id":"10","channel_id":"38","topic":"{long_topic}"}}"#)
+					.as_bytes()
+			)
+			.is_err()
+		);
+		assert!(
+			decode_stage_instance(
+				br#"{"id":"9","guild_id":"10","channel_id":"38","topic":"bad\ntopic"}"#
+			)
+			.is_err()
+		);
+		assert!(
+			decode_stage_instance(br#"{"id":"0","guild_id":"10","channel_id":"38","topic":"ok"}"#)
+				.is_err()
+		);
+		let oversized = vec![b' '; 4097];
+		assert!(decode_stage_instance(&oversized).is_err());
+
+		let vs_null: VoiceStateDto = decode(
+			br#"{"guild_id":"10","channel_id":"38","user_id":"2","suppress":true,"request_to_speak_timestamp":null}"#,
+		)
+		.unwrap();
+		assert!(vs_null.suppress);
+		assert!(vs_null.request_to_speak_timestamp.is_none());
+
+		let vs_raised: VoiceStateDto = decode(
+			br#"{"guild_id":"10","channel_id":"38","user_id":"2","suppress":true,"request_to_speak_timestamp":"2026-12-05T00:00:00.000Z"}"#,
+		)
+		.unwrap();
+		assert!(vs_raised.suppress);
+		assert_eq!(
+			vs_raised.request_to_speak_timestamp.as_deref(),
+			Some("2026-12-05T00:00:00.000Z")
+		);
+
+		assert_eq!(
+			stage_self_voice_state_body(Id(38), Some(false), None, 1_700_000_000_000).unwrap(),
+			serde_json::json!({"channel_id": "38", "suppress": false})
+		);
+		assert_eq!(
+			stage_self_voice_state_body(Id(38), None, Some(true), 1_700_000_000_000).unwrap(),
+			serde_json::json!({"channel_id": "38", "request_to_speak_timestamp": "2023-11-14T22:13:20Z"})
+		);
+		assert_eq!(
+			stage_self_voice_state_body(Id(38), None, Some(false), 1_700_000_000_000).unwrap(),
+			serde_json::json!({"channel_id": "38", "request_to_speak_timestamp": null})
+		);
+		assert!(stage_self_voice_state_body(Id(38), None, Some(true), i64::MAX).is_err());
+	}
 }

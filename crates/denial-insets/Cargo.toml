@@ -3,7 +3,6 @@ name = "denial-insets"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-rust-version.workspace = true
 description = "Denial's keyboard inset and self-managed-inset Wayland protocols"
 
 # Deliberately not `[lints] workspace = true`: this crate is the one place that

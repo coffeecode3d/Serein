@@ -443,6 +443,7 @@ mod tests {
 	fn channel(id: u64, kind: u8, parent: Option<u64>) -> Channel {
 		Channel {
 			user_limit: None,
+			bitrate: None,
 			slowmode: 0,
 			id: Id(id),
 			guild: Some(Id(100)),
@@ -456,6 +457,7 @@ mod tests {
 			member_list_id: None,
 			tags: None,
 			message_count: None,
+			owner: None,
 		}
 	}
 	fn state(flags: u32, channel_flags: Vec<(Id, u32)>) -> State {

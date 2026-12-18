@@ -16,7 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, windows-11-arm, ubuntu-latest]
+        # Architecture runners stay on main pushes and manual dispatches; pull requests use the
+        # primary trio so ARM-only flakes do not hold up review.
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["macos-latest", "windows-latest", "ubuntu-latest"]') || fromJSON('["macos-latest", "macos-26-intel", "windows-latest", "windows-11-arm", "ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -28,13 +30,16 @@ jobs:
           - name: Linux native dependencies
             if: runner.os == 'Linux'
             run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav libxkbcommon-dev libwayland-dev libx11-dev libxi-dev libxrandr-dev libxcursor-dev libvulkan-dev libasound2-dev libpulse-dev cmake libclang-dev python3 dpkg-dev desktop-file-utils xvfb xauth
-          - uses: dtolnay/rust-toolchain@1.99.1
+          - uses: dtolnay/rust-toolchain@master
             with:
+              toolchain: 1.100.1
               components: rustfmt, clippy
       # Parallel actions both open the runner event file; Windows can fail on the shared lock.
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: 1.4.2
+          # The windows-11-arm cache restores without bun.exe; download it there instead.
+          no-cache: ${{ matrix.os == 'windows-11-arm' }}
       - uses: Swatinem/rust-cache@v2.9.2
         with:
           cache-on-failure: true
@@ -74,8 +79,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2.9.2
@@ -112,7 +118,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2.9.2
         with:
           key: cargo-audit-0.22.2
@@ -126,7 +134,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2.9.2
         with:
           key: cargo-deny-0.20.2
@@ -148,8 +158,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           components: rustfmt
       - uses: Swatinem/rust-cache@v2.9.2
         with:

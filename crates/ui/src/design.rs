@@ -535,7 +535,8 @@ pub fn has_window_background(ui: &egui::Ui) -> bool {
 			palettes[usize::from(ui.visuals().dark_mode)]
 				.background
 				.unwrap_or_default()
-				.target == extensions::BackgroundTarget::Window
+				.target
+				== extensions::BackgroundTarget::Window
 		})
 }
 
@@ -690,24 +691,84 @@ pub fn layered_sections(ui: &egui::Ui) -> bool {
 	has_window_background(ui) || (enabled && transparency > 0)
 }
 
-/// Fill the notches outside a rounded corner at `corner`, for surfaces that cannot paint a
-/// shared coat underneath. `inward` points from the corner into the rounded rect.
-pub fn paint_corner_notch(
+/// Fill `rect` with `fill`, its left corners rounded by `radius` with `notch` outside each
+/// curve, for see-through surfaces that cannot paint a shared coat underneath.
+///
+/// One mesh covers the whole rect, so every pixel receives exactly one coat. Two translucent
+/// anti-aliased shapes meeting on the curve would each be partly transparent there and let the
+/// window behind show through as a line; overlapping them would draw a darker one instead.
+/// The curve is anti-aliased by blending `notch` into `fill`; the straight edges stay crisp.
+pub fn paint_left_rounded_surface(
 	painter: &egui::Painter,
-	corner: egui::Pos2,
-	inward: egui::Vec2,
+	rect: egui::Rect,
 	radius: f32,
-	color: Color32,
+	fill: Color32,
+	notch: Color32,
 ) {
-	const STEPS: usize = 8;
-	let center = corner + inward * radius;
-	// A fan from the square corner covers the concave notch without overlapping the arc.
-	let mut points = vec![corner];
-	points.extend((0..=STEPS).map(|step| {
-		let angle = std::f32::consts::FRAC_PI_2 * step as f32 / STEPS as f32;
-		center - egui::vec2(inward.x * angle.cos(), inward.y * angle.sin()) * radius
-	}));
-	painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
+	painter.add(egui::Shape::mesh(left_rounded_mesh(
+		rect,
+		radius,
+		painter.pixels_per_point(),
+		fill,
+		notch,
+	)));
+}
+
+fn left_rounded_mesh(
+	rect: egui::Rect,
+	radius: f32,
+	pixels_per_point: f32,
+	fill: Color32,
+	notch: Color32,
+) -> egui::Mesh {
+	const STEPS: u32 = 8;
+	let radius = radius.min(rect.width()).min(rect.height() / 2.0);
+	let half_feather = 0.5 / pixels_per_point;
+	let mut mesh = egui::Mesh::default();
+	let mut quad = |min: egui::Pos2, max: egui::Pos2| {
+		if min.x < max.x && min.y < max.y {
+			mesh.add_colored_rect(egui::Rect::from_min_max(min, max), fill);
+		}
+	};
+	quad(
+		rect.left_top() + egui::vec2(radius, 0.0),
+		rect.right_bottom(),
+	);
+	quad(
+		rect.left_top() + egui::vec2(0.0, radius),
+		egui::pos2(rect.left() + radius, rect.bottom() - radius),
+	);
+	for (corner, inward) in [
+		(rect.left_top(), egui::vec2(1.0, 1.0)),
+		(rect.left_bottom(), egui::vec2(1.0, -1.0)),
+	] {
+		let center = corner + inward * radius;
+		// Keeps the curve's outer feather edge inside the corner square.
+		let clamp = |point: egui::Pos2| {
+			let offset = (point - corner) * inward;
+			corner + egui::vec2(offset.x.max(0.0), offset.y.max(0.0)) * inward
+		};
+		let first = mesh.vertices.len() as u32;
+		mesh.colored_vertex(corner, notch);
+		mesh.colored_vertex(center, fill);
+		for step in 0..=STEPS {
+			let angle = std::f32::consts::FRAC_PI_2 * step as f32 / STEPS as f32;
+			// Unit vector from the curve towards its centre.
+			let toward = egui::vec2(inward.x * angle.cos(), inward.y * angle.sin());
+			let point = center - toward * radius;
+			mesh.colored_vertex(clamp(point - toward * half_feather), notch);
+			mesh.colored_vertex(point + toward * half_feather, fill);
+			if step > 0 {
+				let outer = first + 2 + 2 * step;
+				let (previous_outer, previous_inner, inner) = (outer - 2, outer - 1, outer + 1);
+				mesh.add_triangle(first, previous_outer, outer);
+				mesh.add_triangle(previous_outer, previous_inner, inner);
+				mesh.add_triangle(previous_outer, inner, outer);
+				mesh.add_triangle(first + 1, previous_inner, inner);
+			}
+		}
+	}
+	mesh
 }
 
 /// Fill and edge of the account card. With layered sections a second coat would make the card
@@ -924,6 +985,73 @@ pub fn palette(ui: &egui::Ui) -> Palette {
 }
 pub fn palette_for(ctx: &egui::Context) -> Palette {
 	control_colors(ctx.theme() == egui::Theme::Dark, variant())
+}
+/// Stage text colours clear WCAG AA on every stage composite, including the
+/// lightest allowed one (75% black over a white backdrop).
+pub const STAGE_TEXT: Color32 = Color32::from_rgb(0xdb, 0xde, 0xe1);
+pub const STAGE_MUTED: Color32 = Color32::from_rgb(0xb0, 0xb1, 0xb7);
+
+/// Voice-stage fill: the applied theme's chat colour darkened just enough that
+/// the composite over the theme background stays readable, at 75% opacity.
+pub fn stage_fill_color(ui: &egui::Ui) -> Color32 {
+	let pal = palette(ui);
+	stage_fill_for(pal.chat.to_opaque(), stage_backdrop(ui, &pal))
+}
+/// Brightest likely backdrop behind the translucent stage.
+fn stage_backdrop(ui: &egui::Ui, pal: &Palette) -> Color32 {
+	let dark = ui.visuals().dark_mode;
+	let (enabled, transparency, _) = window_effects();
+	let may_show_through = (enabled && transparency > 0) || has_background_image(dark);
+	stage_backdrop_palette(pal, may_show_through)
+}
+fn has_background_image(dark: bool) -> bool {
+	BACKGROUND_IMAGE.with(|image| image.borrow().is_some())
+		&& EXTENSION_THEME.get().is_some_and(|palettes| {
+			palettes[usize::from(dark)]
+				.background
+				.is_some_and(|background| {
+					background.opacity > 0
+						&& background.target == extensions::BackgroundTarget::Window
+				})
+		})
+}
+fn stage_backdrop_palette(pal: &Palette, may_show_through: bool) -> Color32 {
+	if may_show_through {
+		// An image or the desktop can be brighter than any theme token.
+		return Color32::WHITE;
+	}
+	// The stage sits on the painted chat surface, which may be brighter than the
+	// gradient stops behind that surface.
+	let mut brightest = pal.chat.to_opaque();
+	if let Some([top, bottom]) = pal.backdrop {
+		for candidate in [top.to_opaque(), bottom.to_opaque()] {
+			if luminance(candidate) > luminance(brightest) {
+				brightest = candidate;
+			}
+		}
+	}
+	brightest
+}
+/// Darken `chat` until the composite over `backdrop` reads with stage text,
+/// stopping early so dark themes keep their hue, then take 75% opacity.
+fn stage_fill_for(chat: Color32, backdrop: Color32) -> Color32 {
+	let mut tone = chat;
+	for _ in 0..64 {
+		let composite = backdrop.blend(with_stage_alpha(tone));
+		if contrast(STAGE_TEXT, composite) >= 4.5 && contrast(STAGE_MUTED, composite) >= 4.5 {
+			break;
+		}
+		let darker = tone.lerp_to_gamma(Color32::BLACK, 0.18);
+		if darker == tone {
+			break;
+		}
+		tone = darker;
+	}
+	with_stage_alpha(tone)
+}
+fn with_stage_alpha(color: Color32) -> Color32 {
+	let [r, g, b, a] = color.to_srgba_unmultiplied();
+	Color32::from_rgba_unmultiplied(r, g, b, (u16::from(a) * 75 / 100) as u8)
 }
 /// Controls and popouts retain the theme's composited colors at every window opacity.
 /// Resolve them before desktop transparency: fully transparent premultiplied colors
@@ -1708,6 +1836,25 @@ pub fn secondary_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
 		p.text_strong,
 	)
 }
+/// Width a [`secondary_button`] needs to keep its label inside the border, so a fixed
+/// layout width can grow for longer translations instead of letting the text overflow.
+pub fn secondary_button_width(ui: &egui::Ui, label: &str, min: f32) -> f32 {
+	let p = palette(ui);
+	let label = crate::i18n::translate_if_key(label);
+	let text = ui
+		.painter()
+		.layout_no_wrap(
+			label,
+			FontId::new(
+				15.0,
+				ink_family(ui, Weight::Medium, p.text_strong, p.raised),
+			),
+			p.text_strong,
+		)
+		.size()
+		.x;
+	(text + 48.0).max(min)
+}
 fn wide_button(
 	ui: &mut egui::Ui,
 	label: &str,
@@ -2074,6 +2221,100 @@ fn contrast(a: Color32, b: Color32) -> f32 {
 mod tests {
 	use super::*;
 
+	/// Regression: the rounded corners once stacked two translucent coats (a dark spike on the
+	/// rail) or left pixels uncovered (a light seam along the curve). Sampled at pixel centres
+	/// like the GPU, every pixel of the rect must get exactly one coat and nothing outside it.
+	#[test]
+	fn left_rounded_surface_paints_exactly_one_coat() {
+		let fill = Color32::from_rgba_unmultiplied(24, 24, 27, 178);
+		let notch = Color32::from_rgba_unmultiplied(14, 14, 16, 178);
+		let rect = egui::Rect::from_min_max(egui::pos2(64.0, 36.0), egui::pos2(300.0, 740.0));
+		for pixels_per_point in [1.0, 1.25, 1.5] {
+			let mesh = left_rounded_mesh(rect, 8.0, pixels_per_point, fill, notch);
+			// Both left corners, with a margin on the rail and title-bar sides.
+			for (top, bottom) in [(32.0, 48.0), (728.0, 744.0)] {
+				let rows = (top * pixels_per_point) as u32..(bottom * pixels_per_point) as u32;
+				for y in rows {
+					for x in (60.0 * pixels_per_point) as u32..(80.0 * pixels_per_point) as u32 {
+						// Nudged off shared edges, like the rasteriser's fill rule.
+						let point =
+							egui::pos2(x as f32 + 0.5007, y as f32 + 0.5011) / pixels_per_point;
+						let mut alpha = 0.0f32;
+						for triangle in mesh.indices.chunks(3) {
+							let [a, b, c] = [0, 1, 2].map(|i| &mesh.vertices[triangle[i] as usize]);
+							let edge = |p: egui::Pos2, q: egui::Pos2| {
+								(q.x - p.x) * (point.y - p.y) - (q.y - p.y) * (point.x - p.x)
+							};
+							let sides =
+								[edge(a.pos, b.pos), edge(b.pos, c.pos), edge(c.pos, a.pos)];
+							if sides.iter().all(|s| *s >= 0.0) || sides.iter().all(|s| *s <= 0.0) {
+								let coat = f32::from(a.color.a()) / 255.0;
+								alpha += coat * (1.0 - alpha);
+							}
+						}
+						let expected = if rect.contains(point) {
+							178.0 / 255.0
+						} else {
+							0.0
+						};
+						assert!(
+							(alpha - expected).abs() < 1e-3,
+							"pixel ({x}, {y}) at {pixels_per_point}x has coat {alpha}, expected {expected}"
+						);
+					}
+				}
+			}
+		}
+	}
+
+	/// Stage fill stays 75% opaque and readable with stage text on every built-in
+	/// dark and light palette, over each theme's backdrop and over a white image.
+	#[test]
+	fn stage_fill_is_readable_in_light_and_dark_themes() {
+		let mut checked_light = false;
+		let mut checked_dark = false;
+		for dark in [false, true] {
+			for variant in Variant::ALL {
+				let pal = opaque_surfaces(builtin_colors(dark, variant));
+				for bright_backdrop in [false, true] {
+					let backdrop = stage_backdrop_palette(&pal, bright_backdrop);
+					let fill = stage_fill_for(pal.chat.to_opaque(), backdrop);
+					assert_eq!(
+						fill.a(),
+						(255 * 75 / 100) as u8,
+						"75% opacity for {variant:?} dark={dark}"
+					);
+					let composite = backdrop.blend(fill);
+					assert!(
+						contrast(STAGE_TEXT, composite) >= 4.5,
+						"stage text on {variant:?} dark={dark} bright={bright_backdrop}: {composite:?}"
+					);
+					assert!(
+						contrast(STAGE_MUTED, composite) >= 4.5,
+						"muted text on {variant:?} dark={dark} bright={bright_backdrop}: {composite:?}"
+					);
+				}
+				if dark {
+					checked_dark = true;
+				} else {
+					checked_light = true;
+				}
+			}
+		}
+		assert!(checked_light && checked_dark, "both modes covered");
+		// A light chat over black gradient stops still judges the painted chat surface.
+		let mut mixed = opaque_surfaces(builtin_colors(false, Variant::Standard));
+		mixed.backdrop = Some([Color32::BLACK, Color32::BLACK]);
+		let backdrop = stage_backdrop_palette(&mixed, false);
+		let fill = stage_fill_for(mixed.chat.to_opaque(), backdrop);
+		let composite = backdrop.blend(fill);
+		assert!(contrast(STAGE_TEXT, composite) >= 4.5);
+		assert!(contrast(STAGE_MUTED, composite) >= 4.5);
+		// A dark chat that already passes keeps its hue untouched.
+		let dark = rgb(0x18181b);
+		assert_eq!(stage_fill_for(dark, dark).to_opaque(), dark);
+	}
+
 	#[test]
 	fn role_name_color_keeps_hue_while_meeting_contrast() {
 		let chat = Color32::from_rgb(0x16, 0x16, 0x17);
@@ -2263,7 +2504,8 @@ pub fn build_badge(ui: &mut egui::Ui, build: Build) -> Option<egui::Response> {
 	const GLYPH: f32 = 12.0;
 	let width = PAD
 		+ GLYPH
-		+ 5.0 + title.size().x
+		+ 5.0
+		+ title.size().x
 		+ version.as_ref().map_or(0.0, |v| 13.0 + v.size().x)
 		+ PAD;
 	let (rect, response) = ui.allocate_exact_size(egui::vec2(width, HEIGHT), egui::Sense::hover());
@@ -2792,26 +3034,39 @@ pub fn segmented(ui: &mut egui::Ui, labels: &[&str], selected: usize) -> Option<
 			ui.painter()
 				.layout_no_wrap(label.clone(), font.clone(), p.text)
 				.size()
-				.x + 28.0
+				.x
+				+ 28.0
 		})
 		.collect();
 	let height = 32.0;
 	let total = widths.iter().sum::<f32>() + 8.0;
+	// Wrap to extra rows when the group exceeds the available width.
+	let available = total.min(ui.available_width());
+	let mut positions: Vec<(f32, f32)> = Vec::with_capacity(widths.len());
+	let mut x = 4.0;
+	let mut y = 4.0;
+	for width in &widths {
+		if x + width > available - 4.0 && x > 4.0 {
+			x = 4.0;
+			y += height + 4.0;
+		}
+		positions.push((x, y));
+		x += width;
+	}
 	let (rect, base) = ui.allocate_exact_size(
-		egui::vec2(total.min(ui.available_width()), height + 8.0),
+		egui::vec2(available, y + height + 4.0),
 		egui::Sense::hover(),
 	);
 	// Interact before painting so the whole group can be drawn in one pass.
-	let mut x = rect.left() + 4.0;
 	let segments: Vec<(egui::Rect, egui::Response)> = widths
 		.iter()
 		.enumerate()
-		.map(|(index, width)| {
+		.map(|(index, _)| {
+			let (offset_x, offset_y) = positions[index];
 			let segment = egui::Rect::from_min_size(
-				egui::pos2(x, rect.top() + 4.0),
-				egui::vec2(*width, height),
+				egui::pos2(rect.left() + offset_x, rect.top() + offset_y),
+				egui::vec2(widths[index], height),
 			);
-			x += width;
 			let response = ui.interact(segment, base.id.with(index), egui::Sense::click());
 			(segment, response)
 		})

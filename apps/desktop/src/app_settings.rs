@@ -10,6 +10,25 @@ pub struct Settings {
 	pub state: crate::toggle_setting::Settings,
 }
 
+/// The rules as they may be persisted: valid ones only, in order, within the
+/// count and total-size bounds. A half-typed rule (empty search text) is simply
+/// not saved yet instead of blocking every other preference save, and a saved
+/// row that somehow carries invalid rules loses them rather than the lot.
+fn bounded_text_replace_rules(rules: &[model::TextReplaceRule]) -> Vec<model::TextReplaceRule> {
+	let mut kept = Vec::new();
+	let mut bytes = 0usize;
+	for rule in rules.iter().filter(|rule| rule.valid()) {
+		if kept.len() >= model::MAX_TEXT_REPLACE_RULES
+			|| bytes + rule.bytes() > model::MAX_TEXT_REPLACE_TOTAL_BYTES
+		{
+			break;
+		}
+		bytes += rule.bytes();
+		kept.push(rule.clone());
+	}
+	kept
+}
+
 impl Settings {
 	pub fn from_preferences(value: Result<AppPreferences, local_store::StoreError>) -> Self {
 		let mut settings = Self {
@@ -52,17 +71,26 @@ impl Settings {
 			update_nightly: ui.updates.nightly,
 			notification_options: ui.notification_options,
 			show_hidden_channels: ui.show_hidden_channels,
+			text_sizes: ui.text_sizes,
 			hide_nitro_emojis: ui.hide_nitro_emojis,
 			convert_emoticons: ui.convert_emoticons,
+			send_time_timestamps: ui.send_time_timestamps,
+			text_replace_rules: bounded_text_replace_rules(&ui.text_replace_rules),
+			text_replace_on_edits: ui.text_replace_on_edits,
+			unindent_code_blocks: ui.unindent_code_blocks,
+			username_display: ui.username_display,
+			show_device_indicator: ui.show_device_indicator,
 			hide_blocked_messages: ui.hide_blocked_messages,
 			hide_ignored_messages: ui.hide_ignored_messages,
 			hide_chat_server_tags: ui.hide_chat_server_tags,
+			spoiler_media_style: ui.spoiler_media_style,
 			preload_on_hover: ui.preload_on_hover,
 			auto_idle: ui.auto_idle,
 			hide_title_bar: ui.hide_title_bar,
 			message_requests_collapsed: ui.message_requests_collapsed,
 			hide_window_decorations: ui.hide_window_decorations,
 			custom_title_bar: ui.custom_title_bar,
+			show_server_list: !ui.hide_server_list,
 			gpu_preference: ui.gpu_preference,
 			graphics_api: ui.graphics_api,
 			steady_refresh_rate: ui.steady_refresh_rate,
@@ -74,6 +102,7 @@ impl Settings {
 			voice_noise_suppression: ui.voice_processing.effective().suppression
 				!= model::voice_settings::NoiseSuppression::Off,
 			voice_processing: Some(ui.voice_processing),
+			voice_microphone_quality: ui.voice_microphone_quality,
 			voice_push_to_talk: ui.voice_push_to_talk,
 			confirm_call_switch: !ui.skip_call_switch_confirmation,
 			voice_muted: ui.voice_muted,
@@ -91,6 +120,9 @@ impl Settings {
 			time_format: ui.time_format,
 			diagnostics_log: ui.diagnostics_log,
 			setup_done: !ui.setup_pending,
+			network_bypass: ui.network_bypass.clone(),
+			grouped_plugins: ui.extensions.grouped().iter().cloned().collect(),
+			plugin_bar_left: ui.extensions.bar_left,
 		};
 		if value != self.current {
 			self.state.touched = true;
@@ -111,17 +143,26 @@ impl Settings {
 		ui.updates.nightly = value.update_nightly;
 		ui.notification_options = value.notification_options;
 		ui.show_hidden_channels = value.show_hidden_channels;
+		ui.text_sizes = value.text_sizes;
 		ui.hide_nitro_emojis = value.hide_nitro_emojis;
 		ui.convert_emoticons = value.convert_emoticons;
+		ui.send_time_timestamps = value.send_time_timestamps;
+		ui.text_replace_rules = bounded_text_replace_rules(&value.text_replace_rules);
+		ui.text_replace_on_edits = value.text_replace_on_edits;
+		ui.unindent_code_blocks = value.unindent_code_blocks;
+		ui.username_display = value.username_display;
+		ui.show_device_indicator = value.show_device_indicator;
 		ui.hide_blocked_messages = value.hide_blocked_messages;
 		ui.hide_ignored_messages = value.hide_ignored_messages;
 		ui.hide_chat_server_tags = value.hide_chat_server_tags;
+		ui.spoiler_media_style = value.spoiler_media_style;
 		ui.preload_on_hover = value.preload_on_hover;
 		ui.auto_idle = value.auto_idle;
 		ui.hide_title_bar = value.hide_title_bar;
 		ui.message_requests_collapsed = value.message_requests_collapsed;
 		ui.hide_window_decorations = value.hide_window_decorations;
 		ui.custom_title_bar = value.custom_title_bar;
+		ui.hide_server_list = !value.show_server_list;
 		ui.gpu_preference = value.gpu_preference;
 		ui.graphics_api = value.graphics_api;
 		ui.steady_refresh_rate = value.steady_refresh_rate;
@@ -134,6 +175,7 @@ impl Settings {
 		ui.voice_processing = value.voice_processing.unwrap_or_else(|| {
 			model::voice_settings::VoiceProcessing::from_legacy(value.voice_noise_suppression)
 		});
+		ui.voice_microphone_quality = value.voice_microphone_quality;
 		ui.voice_push_to_talk = value.voice_push_to_talk;
 		ui.skip_call_switch_confirmation = !value.confirm_call_switch;
 		ui.voice_muted = value.voice_muted;
@@ -150,6 +192,11 @@ impl Settings {
 		ui.image_cache = value.image_cache;
 		ui.time_format = value.time_format;
 		ui.diagnostics_log = value.diagnostics_log;
+		ui.network_bypass = value.network_bypass.clone();
+		ui.network_draft = value.network_bypass.clone();
+		ui.extensions
+			.set_grouped(value.grouped_plugins.iter().cloned().collect());
+		ui.extensions.bar_left = value.plugin_bar_left;
 		// Unreadable preferences fall back to defaults; never nag with setup on every launch.
 		ui.setup_pending = self.loaded && !value.setup_done;
 		ui::local_time::set_format(ui.time_format, ui.language);
@@ -258,9 +305,57 @@ pub fn maximize_after_show(window: &winit::window::Window) -> bool {
 	}
 }
 
-pub fn update_window_minimum(
-	window: &winit::window::Window,
-	monitor: &winit::monitor::MonitorHandle,
+/// The window operations the minimum update needs. The trait lets a regression test present the
+/// output's integer scale beside the surface's fractional scale without a real winit window.
+pub(crate) trait MinimumWindow {
+	fn inner_size(&self) -> winit::dpi::PhysicalSize<u32>;
+	fn outer_size(&self) -> winit::dpi::PhysicalSize<u32>;
+	fn scale_factor(&self) -> f64;
+	fn set_min_inner_size(&self, size: Option<winit::dpi::PhysicalSize<u32>>);
+}
+
+impl MinimumWindow for winit::window::Window {
+	fn inner_size(&self) -> winit::dpi::PhysicalSize<u32> {
+		winit::window::Window::inner_size(self)
+	}
+
+	fn outer_size(&self) -> winit::dpi::PhysicalSize<u32> {
+		winit::window::Window::outer_size(self)
+	}
+
+	fn scale_factor(&self) -> f64 {
+		winit::window::Window::scale_factor(self)
+	}
+
+	fn set_min_inner_size(&self, size: Option<winit::dpi::PhysicalSize<u32>>) {
+		winit::window::Window::set_min_inner_size(self, size);
+	}
+}
+
+/// The monitor data the minimum needs. The scale stays visible so the regression test can show
+/// that the output's integer scale is not the one winit applies.
+pub(crate) trait MinimumMonitor {
+	fn size(&self) -> winit::dpi::PhysicalSize<u32>;
+
+	/// The output's integer scale. The minimum ignores it because winit converts with the
+	/// surface's scale; the regression test sets it so a revert to the monitor scale fails.
+	#[allow(dead_code)]
+	fn scale_factor(&self) -> f64;
+}
+
+impl MinimumMonitor for winit::monitor::MonitorHandle {
+	fn size(&self) -> winit::dpi::PhysicalSize<u32> {
+		winit::monitor::MonitorHandle::size(self)
+	}
+
+	fn scale_factor(&self) -> f64 {
+		winit::monitor::MonitorHandle::scale_factor(self)
+	}
+}
+
+pub(crate) fn update_window_minimum(
+	window: &impl MinimumWindow,
+	monitor: &impl MinimumMonitor,
 	applied: &mut Option<winit::dpi::PhysicalSize<u32>>,
 ) {
 	let available = monitor.size();
@@ -269,13 +364,17 @@ pub fn update_window_minimum(
 	}
 	let inner = window.inner_size();
 	let outer = window.outer_size();
+	// The minimum is physical in the window's own scale space, because winit converts it back to
+	// surface coordinates with the window's scale factor. Wayland fractional scaling reports the
+	// output's integer scale (e.g. 2) separately from the surface's fractional scale (e.g. 1.1),
+	// so using the monitor's would turn a 600x520 point minimum into 1091x945 and stop tiling.
 	let minimum = window_minimum(
 		available,
 		[
 			outer.width.saturating_sub(inner.width),
 			outer.height.saturating_sub(inner.height),
 		],
-		monitor.scale_factor(),
+		window.scale_factor(),
 	);
 	// Windows applies a minimum synchronously and invalidates the whole window, so a redundant
 	// call forces a frame; this runs whenever the window rectangle changes, including a drag.
@@ -666,6 +765,7 @@ mod tests {
 		let defaults = AppPreferences::default();
 		let mut ui = ui::MessagingUi::default();
 		ui.notifications_enabled = defaults.notifications_enabled;
+		ui.hide_nitro_emojis = defaults.hide_nitro_emojis;
 		ui.transparency = defaults.transparency;
 		ui.blur = defaults.blur;
 		ui.preload_on_hover = defaults.preload_on_hover;
@@ -719,6 +819,52 @@ mod tests {
 	}
 
 	#[test]
+	fn hidden_server_list_restores_and_tracks_user_changes() {
+		let mut settings = Settings {
+			loaded: true,
+			..Default::default()
+		};
+		// The UI keeps the inverse, so a default `MessagingUi` shows the rail.
+		let mut ui = ui::MessagingUi::default();
+		settings.apply(&mut ui);
+		assert!(!ui.hide_server_list);
+		settings.current.show_server_list = false;
+		settings.apply(&mut ui);
+		assert!(ui.hide_server_list);
+		settings.observe(&ui);
+		assert!(!settings.state.dirty);
+
+		ui.hide_server_list = false;
+		settings.observe(&ui);
+		assert!(settings.current.show_server_list);
+		assert!(settings.state.dirty);
+	}
+
+	#[test]
+	fn nitro_emoji_suggestions_default_off_and_preserve_saved_choice() {
+		let mut settings = Settings {
+			loaded: true,
+			..Default::default()
+		};
+		let mut ui = ui::MessagingUi::default();
+		settings.apply(&mut ui);
+		assert!(ui.hide_nitro_emojis);
+		settings.observe(&ui);
+		assert!(!settings.state.dirty);
+
+		settings.current.hide_nitro_emojis = false;
+		settings.apply(&mut ui);
+		assert!(!ui.hide_nitro_emojis);
+		settings.observe(&ui);
+		assert!(!settings.state.dirty);
+
+		ui.hide_nitro_emojis = true;
+		settings.observe(&ui);
+		assert!(settings.current.hide_nitro_emojis);
+		assert!(settings.state.dirty);
+	}
+
+	#[test]
 	fn blocked_and_ignored_filter_restores_and_tracks_user_changes() {
 		let mut settings = Settings {
 			loaded: true,
@@ -754,6 +900,70 @@ mod tests {
 			ui.voice_processing.effective().suppression,
 			model::voice_settings::NoiseSuppression::Off
 		);
+	}
+
+	struct TestWindow {
+		inner: winit::dpi::PhysicalSize<u32>,
+		outer: winit::dpi::PhysicalSize<u32>,
+		scale: f64,
+		minimum: std::cell::Cell<Option<winit::dpi::PhysicalSize<u32>>>,
+	}
+
+	impl MinimumWindow for TestWindow {
+		fn inner_size(&self) -> winit::dpi::PhysicalSize<u32> {
+			self.inner
+		}
+
+		fn outer_size(&self) -> winit::dpi::PhysicalSize<u32> {
+			self.outer
+		}
+
+		fn scale_factor(&self) -> f64 {
+			self.scale
+		}
+
+		fn set_min_inner_size(&self, size: Option<winit::dpi::PhysicalSize<u32>>) {
+			self.minimum.set(size);
+		}
+	}
+
+	struct TestMonitor {
+		size: winit::dpi::PhysicalSize<u32>,
+		scale: f64,
+	}
+
+	impl MinimumMonitor for TestMonitor {
+		fn size(&self) -> winit::dpi::PhysicalSize<u32> {
+			self.size
+		}
+
+		fn scale_factor(&self) -> f64 {
+			self.scale
+		}
+	}
+
+	#[test]
+	fn fractional_surface_scale_keeps_the_minimum_in_points() {
+		// Wayland reports the output's integer scale (2) apart from the surface's scale (1.1).
+		// The minimum must convert with the surface scale, or winit turns the 600x520 point floor
+		// into 1091x945 surface points and a tiled column cannot fit.
+		let window = TestWindow {
+			inner: winit::dpi::PhysicalSize::new(800, 600),
+			outer: winit::dpi::PhysicalSize::new(800, 600),
+			scale: 1.1,
+			minimum: std::cell::Cell::new(None),
+		};
+		let monitor = TestMonitor {
+			size: winit::dpi::PhysicalSize::new(1920, 1080),
+			scale: 2.0,
+		};
+		let mut applied = None;
+		update_window_minimum(&window, &monitor, &mut applied);
+		assert_eq!(
+			window.minimum.get(),
+			Some(winit::dpi::PhysicalSize::new(660, 572))
+		);
+		assert_eq!(applied, Some(winit::dpi::PhysicalSize::new(660, 572)));
 	}
 
 	#[test]
